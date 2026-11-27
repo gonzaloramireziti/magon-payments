@@ -48,6 +48,7 @@ import {
   IconBriefcase,
   IconTargetArrow,
   IconUserSearch,
+  IconRadar,
 } from "@tabler/icons-react";
 import { Brand } from "./Brand";
 import { Board, applyLocal, type TicketChanges } from "./board/Board";
@@ -78,6 +79,7 @@ import { InfraSection } from "./sections/Infra";
 import { ProjectsSection, type Project } from "./sections/Projects";
 import { SalesSection } from "./sections/Sales";
 import { ProspectsSection } from "./sections/Prospects";
+import { ProspectFinderSection } from "./sections/ProspectFinder";
 import { HeaderTimer } from "./sections/TimeWidgets";
 import { refreshTimer } from "./lib/time";
 import { roleLabel, type Permission } from "@/lib/admin/roles";
@@ -94,6 +96,7 @@ type SectionId =
   | "resumen"
   | "clientes"
   | "prospectos"
+  | "buscador"
   | "ventas"
   | "cobros"
   | "costos"
@@ -111,6 +114,7 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; icon: typeof IconH
   { id: "resumen", label: "Resumen", icon: IconChartPie, permission: "finance" },
   { id: "clientes", label: "Clientes", icon: IconBuildingStore, permission: "manage" },
   { id: "prospectos", label: "Prospectos", icon: IconUserSearch, permission: "manage" },
+  { id: "buscador", label: "Buscador de prospectos", icon: IconRadar, permission: "manage" },
   { id: "ventas", label: "Ventas", icon: IconTargetArrow, permission: "manage" },
   { id: "cobros", label: "Cobros", icon: IconCash, permission: "finance" },
   { id: "costos", label: "Costos", icon: IconReceipt2, permission: "finance" },
@@ -599,6 +603,7 @@ export function AdminApp({ me }: { me: Me }) {
           <ProjectsSection me={me} projects={projects} state={projectsState} clients={clients} users={users} onChange={setProjects} />
         )}
         {section === "prospectos" && allowed("prospectos") && <ProspectsSection clients={clients} />}
+        {section === "buscador" && allowed("buscador") && <ProspectFinderSection onOpenProspects={() => go("prospectos")} />}
         {section === "ventas" && allowed("ventas") && <SalesSection users={users} onClientCreated={loadClients} />}
         {section === "tablero" && (
           <Board

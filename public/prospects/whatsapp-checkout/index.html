@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="es-AR">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Tu tienda con pedidos por WhatsApp · Demo</title>
+<meta name="description" content="Demo: catálogo online con carrito que envía el pedido directo al WhatsApp del negocio." />
+<meta name="robots" content="noindex" />
+<meta property="og:title" content="Así se vería tu tienda con pedidos por WhatsApp" />
+<meta property="og:description" content="Tus clientes eligen productos, arman el carrito y el pedido te llega listo a WhatsApp." />
+<style>
+  :root {
+    --accent: #16a34a;
+    --accent-ink: #ffffff;
+    --bg: #f6f6f4;
+    --card: #ffffff;
+    --ink: #1c1c1a;
+    --muted: #6b6b66;
+    --line: #e6e5e0;
+    --wa: #25d366;
+    --wa-dark: #075e54;
+    --radius: 14px;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 6px 20px rgba(0,0,0,.06);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased;
+    padding-bottom: 96px;
+  }
+  button { font: inherit; cursor: pointer; }
+  input, select, textarea { font: inherit; }
+
+  /* Franja de demo */
+  .demo-bar {
+    background: #111; color: #eee; font-size: 13px; padding: 8px 16px;
+    display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; text-align: center;
+  }
+  .demo-bar b { color: #fff; }
+  .demo-bar a {
+    color: #111; background: var(--wa); padding: 4px 10px; border-radius: 999px; text-decoration: none; font-weight: 600;
+  }
+
+  /* Encabezado de la tienda */
+  header.store {
+    background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+  .store-top { display: flex; align-items: center; gap: 12px; padding: 14px 0; }
+  .logo {
+    width: 44px; height: 44px; border-radius: 12px; background: var(--accent); color: var(--accent-ink);
+    display: grid; place-items: center; font-weight: 800; font-size: 18px; flex: none;
+  }
+  .store-name { font-weight: 750; font-size: 18px; line-height: 1.1; }
+  .store-sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .store-top .spacer { flex: 1; }
+  .cart-btn {
+    position: relative; border: 1px solid var(--line); background: var(--card); border-radius: 12px;
+    padding: 10px 12px; display: flex; align-items: center; gap: 8px; font-weight: 600;
+  }
+  .cart-count {
+    background: var(--accent); color: var(--accent-ink); border-radius: 999px; min-width: 22px; height: 22px;
+    font-size: 12px; display: grid; place-items: center; padding: 0 6px;
+  }
+  .search { padding-bottom: 12px; }
+  .search input {
+    width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 12px; padding: 11px 14px; outline: none;
+  }
+  .search input:focus { border-color: var(--accent); background: #fff; }
+  .chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 12px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 7px 14px;
+    white-space: nowrap; font-size: 14px; color: var(--ink);
+  }
+  .chip[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  /* Cómo funciona */
+  .how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0 6px; }
+  .how div {
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font-size: 13px; color: var(--muted);
+  }
+  .how b { display: block; color: var(--ink); font-size: 14px; margin-bottom: 2px; }
+  .how .n {
+    display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 999px;
+    background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; margin-bottom: 6px;
+  }
+
+  /* Catálogo */
+  h2.section { font-size: 15px; margin: 22px 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; }
+  .product {
+    background: var(--card); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow);
+    display: flex; flex-direction: column;
+  }
+  .product .img { aspect-ratio: 1 / 1; display: grid; place-items: center; font-size: 64px; position: relative; }
+  .product .tag {
+    position: absolute; top: 8px; left: 8px; background: #fff; color: var(--ink); font-size: 11px; font-weight: 700;
+    padding: 3px 8px; border-radius: 999px;
+  }
+  .product .body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; flex: 1; }
+  .product .name { font-weight: 600; font-size: 14px; line-height: 1.25; }
+  .product .desc { font-size: 12px; color: var(--muted); line-height: 1.3; }
+  .product .price { font-weight: 750; font-size: 16px; margin-top: auto; padding-top: 6px; }
+  .add {
+    margin-top: 8px; border: 0; background: var(--accent); color: var(--accent-ink); border-radius: 10px; padding: 9px; font-weight: 650;
+  }
+  .stepper { margin-top: 8px; display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: 10px; }
+  .stepper button { border: 0; background: none; width: 38px; height: 36px; font-size: 18px; color: var(--ink); }
+  .stepper span { font-weight: 700; }
+  .empty-search { color: var(--muted); padding: 30px 0; text-align: center; }
+
+  /* Barra flotante */
+  .floating {
+    position: fixed; left: 0; right: 0; bottom: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: linear-gradient(to top, var(--bg) 70%, transparent); z-index: 20; display: none;
+  }
+  .floating.show { display: block; }
+  .floating button {
+    width: 100%; max-width: 560px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between;
+    background: var(--wa); color: #0b2e1a; border: 0; border-radius: 14px; padding: 15px 18px; font-weight: 750; font-size: 16px;
+    box-shadow: 0 8px 24px rgba(37,211,102,.35);
+  }
+
+  /* Paneles */
+  .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 30; display: none; }
+  .backdrop.show { display: block; }
+  .sheet {
+    position: fixed; z-index: 40; background: var(--card); display: none; flex-direction: column;
+    left: 0; right: 0; bottom: 0; max-height: 92vh; border-radius: 20px 20px 0 0;
+  }
+  .sheet.show { display: flex; }
+  @media (min-width: 760px) {
+    .sheet { left: auto; top: 0; bottom: 0; width: 440px; max-height: none; border-radius: 0; }
+    .how { margin-top: 22px; }
+  }
+  @media (max-width: 520px) {
+    .how { grid-template-columns: 1fr; }
+    .how div { display: flex; gap: 10px; align-items: flex-start; }
+    .how .n { flex: none; margin: 0; }
+  }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 18px; border-bottom: 1px solid var(--line); }
+  .sheet-head h3 { margin: 0; font-size: 17px; }
+  .x { border: 0; background: var(--bg); width: 34px; height: 34px; border-radius: 999px; font-size: 18px; }
+  .sheet-body { overflow-y: auto; padding: 14px 18px; flex: 1; }
+  .sheet-foot { border-top: 1px solid var(--line); padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); }
+  .line { display: flex; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .line .thumb { width: 48px; height: 48px; border-radius: 10px; display: grid; place-items: center; font-size: 26px; flex: none; }
+  .line .info { flex: 1; min-width: 0; }
+  .line .info b { display: block; font-size: 14px; font-weight: 600; }
+  .line .info small { color: var(--muted); }
+  .line .stepper { margin: 0; width: 110px; }
+  .total { display: flex; justify-content: space-between; font-weight: 750; font-size: 17px; margin-bottom: 12px; }
+  .primary {
+    width: 100%; border: 0; border-radius: 12px; padding: 14px; font-weight: 750; font-size: 15px;
+    background: var(--wa); color: #0b2e1a; display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .primary[disabled] { opacity: .5; cursor: not-allowed; }
+  .ghost { width: 100%; border: 1px solid var(--line); background: none; border-radius: 12px; padding: 12px; margin-top: 8px; font-weight: 600; }
+  .field { margin-bottom: 12px; }
+  .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; }
+  .field input, .field textarea {
+    width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; outline: none; background: #fff;
+  }
+  .field input:focus, .field textarea:focus { border-color: var(--accent); }
+  .seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+  .seg label {
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 14px; font-weight: 500;
+    display: flex; gap: 8px; align-items: center; cursor: pointer; margin: 0;
+  }
+  .seg input { width: auto; margin: 0; accent-color: var(--accent); }
+  .seg label:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, white); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .empty-cart { text-align: center; color: var(--muted); padding: 40px 0; }
+
+  /* Vista previa del chat */
+  .chat { background: #e5ddd5; border-radius: 14px; padding: 14px; }
+  .chat-top { display: flex; align-items: center; gap: 10px; background: var(--wa-dark); color: #fff; margin: -14px -14px 12px; padding: 10px 14px; border-radius: 14px 14px 0 0; }
+  .chat-top .logo { width: 34px; height: 34px; font-size: 14px; border-radius: 999px; }
+  .chat-top small { opacity: .8; display: block; font-size: 11px; }
+  .bubble {
+    background: #dcf8c6; border-radius: 10px 0 10px 10px; padding: 9px 11px 18px; margin-left: 28px; white-space: pre-wrap;
+    font-size: 13.5px; line-height: 1.4; position: relative; box-shadow: 0 1px 1px rgba(0,0,0,.08); word-wrap: break-word;
+  }
+  .bubble time { position: absolute; right: 8px; bottom: 4px; font-size: 10.5px; color: #6b7b6b; }
+  .note { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+
+  footer { text-align: center; color: var(--muted); font-size: 12px; margin: 36px 0 12px; }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+
+<div class="demo-bar" id="demoBar">
+  <span>👀 <b>Demo:</b> así se vería tu tienda. Probá armar un pedido.</span>
+  <a id="ctaMagon" href="#" target="_blank" rel="noopener" hidden>Quiero la mía</a>
+</div>
+
+<header class="store">
+  <div class="wrap">
+    <div class="store-top">
+      <div class="logo" id="logo">T</div>
+      <div>
+        <div class="store-name" id="storeName">Tu Tienda</div>
+        <div class="store-sub" id="storeSub">Pedidos por WhatsApp · Envíos y retiro</div>
+      </div>
+      <div class="spacer"></div>
+      <button class="cart-btn" id="openCart" aria-label="Ver carrito">
+        🛒 <span class="cart-count" id="cartCount">0</span>
+      </button>
+    </div>
+    <div class="search"><input id="search" type="search" placeholder="Buscar productos…" autocomplete="off" /></div>
+    <div class="chips" id="chips" role="toolbar" aria-label="Categorías"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="how" aria-label="Cómo funciona">
+    <div><span class="n">1</span><span><b>Elegís</b>Mirás el catálogo y sumás productos al carrito.</span></div>
+    <div><span class="n">2</span><span><b>Completás</b>Tu nombre, si es envío o retiro y cómo pagás.</span></div>
+    <div><span class="n">3</span><span><b>Enviás</b>El pedido llega armado al WhatsApp del negocio.</span></div>
+  </section>
+  <div id="catalog"></div>
+  <footer>
+    Catálogo de demostración · <span id="footerName">Tu Tienda</span><br />
+    Tienda con pedidos por WhatsApp hecha por <a href="https://magonsoftware.com" target="_blank" rel="noopener">Magon Software</a>
+  </footer>
+</main>
+
+<div class="floating" id="floating">
+  <button id="floatingBtn"><span>Ver pedido · <span id="floatingCount">0</span></span><span id="floatingTotal">$0</span></button>
+</div>
+
+<div class="backdrop" id="backdrop"></div>
+
+<!-- Carrito -->
+<aside class="sheet" id="cartSheet" aria-label="Carrito" aria-modal="true" role="dialog">
+  <div class="sheet-head"><h3>Tu pedido</h3><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div class="sheet-body" id="cartLines"></div>
+  <div class="sheet-foot">
+    <div class="total"><span>Total</span><span id="cartTotal">$0</span></div>
+    <button class="primary" id="toCheckout">Continuar</button>
+    <button class="ghost" data-close>Seguir comprando</button>
+  </div>
+</aside>
+
+<!-- Datos del pedido -->
+<aside class="sheet" id="checkoutSheet" aria-label="Datos del pedido" aria-modal="true" role="dialog">
+  <div class="sheet-head"><h3>Datos para el pedido</h3><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <form class="sheet-body" id="checkoutForm" novalidate>
+    <div class="field">
+      <label for="cName">Tu nombre</label>
+      <input id="cName" name="name" autocomplete="name" required placeholder="Ej: Laura" />
+    </div>
+    <div class="field">
+      <label>Entrega</label>
+      <div class="seg">
+        <label><input type="radio" name="delivery" value="Retiro en el local" checked /> Retiro</label>
+        <label><input type="radio" name="delivery" value="Envío a domicilio" /> Envío</label>
+      </div>
+    </div>
+    <div class="field" id="addressField" hidden>
+      <label for="cAddress">Dirección</label>
+      <input id="cAddress" name="address" autocomplete="street-address" placeholder="Calle, número y localidad" />
+      <div class="hint">El costo de envío te lo confirma el negocio por WhatsApp.</div>
+    </div>
+    <div class="field">
+      <label>Forma de pago</label>
+      <div class="seg">
+        <label><input type="radio" name="payment" value="Efectivo" checked /> Efectivo</label>
+        <label><input type="radio" name="payment" value="Transferencia" /> Transferencia</label>
+        <label><input type="radio" name="payment" value="Mercado Pago" /> Mercado Pago</label>
+      </div>
+    </div>
+    <div class="field">
+      <label for="cNotes">Aclaraciones <span style="font-weight:400;color:var(--muted)">(opcional)</span></label>
+      <textarea id="cNotes" name="notes" rows="2" placeholder="Talle, color, horario de entrega…"></textarea>
+    </div>
+  </form>
+  <div class="sheet-foot">
+    <div class="total"><span>Total</span><span id="checkoutTotal">$0</span></div>
+    <button class="primary" id="sendOrder" type="submit" form="checkoutForm">Enviar pedido por WhatsApp</button>
+    <button class="ghost" id="backToCart">Volver al carrito</button>
+  </div>
+</aside>
+
+<!-- Vista previa del mensaje -->
+<aside class="sheet" id="previewSheet" aria-label="Pedido enviado" aria-modal="true" role="dialog">
+  <div class="sheet-head"><h3>Así le llega al negocio</h3><button class="x" data-close aria-label="Cerrar">×</button></div>
+  <div class="sheet-body">
+    <div class="chat">
+      <div class="chat-top"><div class="logo" id="chatLogo">T</div><div><b id="chatName">Tu Tienda</b><small>WhatsApp Business</small></div></div>
+      <div class="bubble" id="bubble"></div>
+    </div>
+    <p class="note" id="previewNote">En la tienda real, este botón abre WhatsApp con el pedido ya escrito: el cliente solo toca «Enviar».</p>
+  </div>
+  <div class="sheet-foot">
+    <a class="primary" id="openWa" href="#" target="_blank" rel="noopener" style="text-decoration:none">Abrir en WhatsApp</a>
+    <button class="ghost" id="newOrder">Hacer otro pedido</button>
+  </div>
+</aside>
+
+<script>
+(() => {
+  "use strict";
+
+  // Número de WhatsApp de Magon para el botón «Quiero la mía» (solo dígitos, con código de país).
+  // Vacío = el botón no se muestra. También se puede pasar por URL con ?m=549...
+  const MAGON_WHATSAPP = "";
+
+  // ── Personalización por URL ────────────────────────────────────────────────
+  // ?n=Nombre del negocio  &r=ropa|comida|cosmetica|deco|general  &c=16a34a (color)  &wa=549... (WhatsApp del negocio)
+  const params = new URLSearchParams(location.search);
+  const clean = (v, max = 60) => (v || "").replace(/[<>]/g, "").trim().slice(0, max);
+  const storeName = clean(params.get("n")) || "Tu Tienda";
+  const color = /^[0-9a-f]{6}$/i.test(params.get("c") || "") ? "#" + params.get("c") : null;
+  const storeWa = (params.get("wa") || "").replace(/\D/g, "");
+  const magonWa = (params.get("m") || MAGON_WHATSAPP).replace(/\D/g, "");
+
+  const CATALOGS = {
+    ropa: {
+      accent: "#111827", sub: "Indumentaria · Envíos a todo el país",
+      items: [
+        ["Remeras", "Remera oversize algodón", "Algodón peinado 24/1. Talles S al XXL.", 14500, "👕", "#e8eef7", "Nuevo"],
+        ["Remeras", "Remera básica lisa", "Pack ideal para combinar.", 9900, "👚", "#f6e9ef"],
+        ["Abrigos", "Buzo canguro frisa", "Interior frisado, capucha y bolsillo.", 32900, "🧥", "#efe9e1", "Top"],
+        ["Abrigos", "Campera rompeviento", "Liviana e impermeable.", 41500, "🧥", "#e4efe9"],
+        ["Pantalones", "Jean mom fit", "Tiro alto, rígido.", 36800, "👖", "#e3e9f3"],
+        ["Pantalones", "Jogger rústico", "Puño y cordón ajustable.", 23400, "👖", "#ececec"],
+        ["Accesorios", "Gorra bordada", "Regulable, varios colores.", 11200, "🧢", "#f3eedd"],
+        ["Accesorios", "Riñonera urbana", "Tela resistente al agua.", 15600, "👝", "#eae6f3"],
+      ],
+    },
+    comida: {
+      accent: "#c2410c", sub: "Pastelería y viandas · Pedidos con 24 h",
+      items: [
+        ["Tortas", "Torta Rogel", "Para 10 porciones.", 28000, "🎂", "#fbefe3", "Top"],
+        ["Tortas", "Cheesecake frutos rojos", "Base de galleta, 8 porciones.", 24500, "🍰", "#fbe8ec"],
+        ["Dulces", "Caja de alfajores x6", "Maicena y chocolate.", 9800, "🍪", "#f4ecdf"],
+        ["Dulces", "Brownie con nueces", "Porción individual.", 3200, "🍫", "#efe6e0"],
+        ["Viandas", "Vianda semanal x5", "Almuerzos caseros, menú rotativo.", 31000, "🍱", "#e7f1e6", "Nuevo"],
+        ["Viandas", "Tarta de verdura", "Entera, 8 porciones.", 12500, "🥧", "#eef3e1"],
+        ["Bebidas", "Limonada x1 L", "Con menta y jengibre.", 4500, "🍋", "#fbf6d9"],
+        ["Bebidas", "Café frío x500 ml", "Cold brew de especialidad.", 5200, "🧋", "#efe8e1"],
+      ],
+    },
+    cosmetica: {
+      accent: "#be185d", sub: "Cosmética y cuidado personal",
+      items: [
+        ["Rostro", "Sérum vitamina C", "30 ml. Iluminador.", 18900, "🧴", "#fbeaf1", "Top"],
+        ["Rostro", "Crema hidratante", "50 g. Piel mixta a seca.", 15400, "🫙", "#f2ecf8"],
+        ["Maquillaje", "Labial mate", "Larga duración, 8 tonos.", 8700, "💄", "#fbe4e6"],
+        ["Maquillaje", "Máscara de pestañas", "Efecto volumen.", 9900, "👁️", "#ebebf3"],
+        ["Cuerpo", "Exfoliante corporal", "Sal marina y coco.", 11300, "🧂", "#e9f3f1"],
+        ["Cuerpo", "Body splash", "Fragancia frutal, 250 ml.", 12800, "🌸", "#fcebf3", "Nuevo"],
+        ["Kits", "Kit skincare básico", "Limpiador + sérum + crema.", 39900, "🎁", "#f6eee2"],
+        ["Kits", "Set de brochas x5", "Con estuche.", 14200, "🖌️", "#ecece6"],
+      ],
+    },
+    deco: {
+      accent: "#4d7c0f", sub: "Deco y regalos · Showroom con cita",
+      items: [
+        ["Velas", "Vela de soja aromática", "Lavanda, 180 g.", 8900, "🕯️", "#f1ece3", "Top"],
+        ["Velas", "Difusor de varillas", "Bambú y vainilla, 100 ml.", 12400, "🎋", "#ecf1e4"],
+        ["Bazar", "Taza de cerámica", "Hecha a mano, 350 ml.", 9600, "☕", "#efe6dd"],
+        ["Bazar", "Set de mates", "Mate, bombilla y yerbera.", 21500, "🧉", "#e7eee2"],
+        ["Plantas", "Suculenta en maceta", "Maceta de cemento.", 6800, "🪴", "#e3efe3", "Nuevo"],
+        ["Plantas", "Terrario mini", "Vidrio y piedras decorativas.", 15900, "🌿", "#e6f1ec"],
+        ["Textil", "Almohadón tejido", "45 × 45 cm con relleno.", 17300, "🛋️", "#f2ede6"],
+        ["Textil", "Manta de algodón", "Para sillón o cama.", 28700, "🧶", "#f4e9e3"],
+      ],
+    },
+    general: {
+      accent: "#16a34a", sub: "Pedidos por WhatsApp · Envíos y retiro",
+      items: [
+        ["Destacados", "Producto destacado", "Tu producto estrella, con foto y descripción.", 15900, "⭐", "#f3eedd", "Top"],
+        ["Destacados", "Combo promo", "Armá combos y promociones.", 24900, "🎁", "#f6e9ef", "Promo"],
+        ["Hogar", "Set de cocina", "Ejemplo de producto de hogar.", 18500, "🍳", "#efe9e1"],
+        ["Hogar", "Lámpara de mesa", "Luz cálida, LED.", 22300, "💡", "#fbf6d9"],
+        ["Moda", "Remera estampada", "Talles y colores a elección.", 12900, "👕", "#e8eef7"],
+        ["Moda", "Zapatillas urbanas", "Del 35 al 44.", 54900, "👟", "#ececec"],
+        ["Regalos", "Taza personalizada", "Con el nombre que quieras.", 8900, "☕", "#efe6dd"],
+        ["Regalos", "Caja regalo sorpresa", "Ideal para cumpleaños.", 19900, "🎀", "#fbe8ec", "Nuevo"],
+      ],
+    },
+  };
+  const ALIASES = { indumentaria: "ropa", moda: "ropa", calzado: "ropa", pasteleria: "comida", viandas: "comida", gastronomia: "comida", belleza: "cosmetica", maquillaje: "cosmetica", regaleria: "deco", bazar: "deco", hogar: "deco" };
+  const rKey = (params.get("r") || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const catalog = CATALOGS[ALIASES[rKey] || rKey] || CATALOGS.general;
+  const products = catalog.items.map(([cat, name, desc, price, emoji, bg, tag], i) => ({ id: "p" + i, cat, name, desc, price, emoji, bg, tag }));
+
+  // Marca
+  const accent = color || catalog.accent;
+  document.documentElement.style.setProperty("--accent", accent);
+  const initial = storeName.replace(/^(la|el|los|las)\s+/i, "").charAt(0).toUpperCase() || "T";
+  for (const id of ["logo", "chatLogo"]) document.getElementById(id).textContent = initial;
+  for (const id of ["storeName", "footerName", "chatName"]) document.getElementById(id).textContent = storeName;
+  document.getElementById("storeSub").textContent = catalog.sub;
+  document.title = `${storeName} · Pedidos por WhatsApp`;
+  if (magonWa) {
+    const cta = document.getElementById("ctaMagon");
+    cta.href = `https://wa.me/${magonWa}?text=${encodeURIComponent(`Hola! Vi la demo de la tienda con pedidos por WhatsApp${storeName !== "Tu Tienda" ? ` para ${storeName}` : ""} y me interesa.`)}`;
+    cta.hidden = false;
+  }
+
+  // ── Estado ────────────────────────────────────────────────────────────────
+  const cart = new Map(); // id → cantidad
+  let activeCat = "Todo";
+  let query = "";
+  const money = (n) => "$" + Math.round(n).toLocaleString("es-AR");
+  const byId = (id) => products.find((p) => p.id === id);
+  const count = () => [...cart.values()].reduce((a, b) => a + b, 0);
+  const total = () => [...cart].reduce((sum, [id, q]) => sum + byId(id).price * q, 0);
+  const norm = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // ── Render ────────────────────────────────────────────────────────────────
+  const cats = ["Todo", ...new Set(products.map((p) => p.cat))];
+  const chips = document.getElementById("chips");
+  chips.innerHTML = cats.map((c) => `<button class="chip" data-cat="${esc(c)}" aria-pressed="${c === activeCat}">${esc(c)}</button>`).join("");
+  chips.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-cat]");
+    if (!btn) return;
+    activeCat = btn.dataset.cat;
+    chips.querySelectorAll(".chip").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.cat === activeCat)));
+    renderCatalog();
+  });
+  document.getElementById("search").addEventListener("input", (e) => { query = norm(e.target.value.trim()); renderCatalog(); });
+
+  function controls(p) {
+    const q = cart.get(p.id) || 0;
+    return q
+      ? `<div class="stepper"><button data-dec="${p.id}" aria-label="Quitar uno">−</button><span>${q}</span><button data-inc="${p.id}" aria-label="Agregar uno">+</button></div>`
+      : `<button class="add" data-inc="${p.id}">Agregar</button>`;
+  }
+
+  function renderCatalog() {
+    const list = products.filter((p) => (activeCat === "Todo" || p.cat === activeCat) && (!query || norm(p.name + " " + p.desc + " " + p.cat).includes(query)));
+    const groups = activeCat === "Todo" && !query ? cats.slice(1) : [null];
+    const el = document.getElementById("catalog");
+    if (!list.length) { el.innerHTML = `<p class="empty-search">No encontramos productos con esa búsqueda.</p>`; return; }
+    el.innerHTML = groups.map((g) => {
+      const items = g ? list.filter((p) => p.cat === g) : list;
+      if (!items.length) return "";
+      return `${g ? `<h2 class="section">${esc(g)}</h2>` : `<h2 class="section">${list.length} producto${list.length === 1 ? "" : "s"}</h2>`}
+        <div class="grid">${items.map((p) => `
+          <article class="product">
+            <div class="img" style="background:${p.bg}">${p.tag ? `<span class="tag">${esc(p.tag)}</span>` : ""}<span aria-hidden="true">${p.emoji}</span></div>
+            <div class="body">
+              <div class="name">${esc(p.name)}</div>
+              <div class="desc">${esc(p.desc)}</div>
+              <div class="price">${money(p.price)}</div>
+              <div data-ctl="${p.id}">${controls(p)}</div>
+            </div>
+          </article>`).join("")}</div>`;
+    }).join("");
+  }
+
+  function renderCart() {
+    const n = count();
+    document.getElementById("cartCount").textContent = n;
+    document.getElementById("floatingCount").textContent = `${n} producto${n === 1 ? "" : "s"}`;
+    document.getElementById("floatingTotal").textContent = money(total());
+    document.getElementById("floating").classList.toggle("show", n > 0 && !document.querySelector(".sheet.show"));
+    for (const id of ["cartTotal", "checkoutTotal"]) document.getElementById(id).textContent = money(total());
+    document.getElementById("toCheckout").disabled = n === 0;
+    const lines = document.getElementById("cartLines");
+    lines.innerHTML = n === 0
+      ? `<div class="empty-cart">🛒<br>Tu carrito está vacío.</div>`
+      : [...cart].map(([id, q]) => {
+          const p = byId(id);
+          return `<div class="line"><div class="thumb" style="background:${p.bg}">${p.emoji}</div>
+            <div class="info"><b>${esc(p.name)}</b><small>${money(p.price)} c/u · ${money(p.price * q)}</small></div>
+            <div class="stepper"><button data-dec="${id}" aria-label="Quitar uno">−</button><span>${q}</span><button data-inc="${id}" aria-label="Agregar uno">+</button></div></div>`;
+        }).join("");
+    document.querySelectorAll("[data-ctl]").forEach((el) => { el.innerHTML = controls(byId(el.dataset.ctl)); });
+  }
+
+  document.addEventListener("click", (e) => {
+    const inc = e.target.closest("[data-inc]");
+    const dec = e.target.closest("[data-dec]");
+    if (inc) { const id = inc.dataset.inc; cart.set(id, (cart.get(id) || 0) + 1); renderCart(); }
+    if (dec) { const id = dec.dataset.dec; const q = (cart.get(id) || 0) - 1; q > 0 ? cart.set(id, q) : cart.delete(id); renderCart(); }
+  });
+
+  // ── Paneles ───────────────────────────────────────────────────────────────
+  const backdrop = document.getElementById("backdrop");
+  function open(id) {
+    document.querySelectorAll(".sheet").forEach((s) => s.classList.toggle("show", s.id === id));
+    backdrop.classList.add("show");
+    document.getElementById("floating").classList.remove("show");
+  }
+  function closeAll() {
+    document.querySelectorAll(".sheet").forEach((s) => s.classList.remove("show"));
+    backdrop.classList.remove("show");
+    renderCart();
+  }
+  backdrop.addEventListener("click", closeAll);
+  document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeAll));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAll(); });
+  document.getElementById("openCart").addEventListener("click", () => open("cartSheet"));
+  document.getElementById("floatingBtn").addEventListener("click", () => open("cartSheet"));
+  document.getElementById("toCheckout").addEventListener("click", () => { if (count()) open("checkoutSheet"); });
+  document.getElementById("backToCart").addEventListener("click", () => open("cartSheet"));
+
+  const form = document.getElementById("checkoutForm");
+  form.addEventListener("change", () => {
+    document.getElementById("addressField").hidden = form.delivery.value !== "Envío a domicilio";
+  });
+
+  // ── Mensaje de WhatsApp ───────────────────────────────────────────────────
+  function buildMessage(data) {
+    const lines = [...cart].map(([id, q]) => { const p = byId(id); return `• ${q} × ${p.name} — ${money(p.price * q)}`; });
+    return [
+      `Hola ${storeName}! 👋 Quiero hacer este pedido:`,
+      "",
+      ...lines,
+      "",
+      `*Total: ${money(total())}*`,
+      "",
+      `👤 ${data.name}`,
+      `📦 ${data.delivery}${data.delivery === "Envío a domicilio" && data.address ? `: ${data.address}` : ""}`,
+      `💳 ${data.payment}`,
+      data.notes ? `📝 ${data.notes}` : null,
+    ].filter((l) => l !== null).join("\n");
+  }
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = form.name.value.trim();
+    if (!name) { form.name.focus(); form.name.style.borderColor = "#dc2626"; return; }
+    form.name.style.borderColor = "";
+    if (form.delivery.value === "Envío a domicilio" && !form.address.value.trim()) {
+      form.address.focus(); form.address.style.borderColor = "#dc2626"; return;
+    }
+    const message = buildMessage({ name, delivery: form.delivery.value, address: form.address.value.trim(), payment: form.payment.value, notes: form.notes.value.trim() });
+    const now = new Date();
+    document.getElementById("bubble").innerHTML = esc(message).replace(/\*(.+?)\*/g, "<b>$1</b>") + `<time>${now.getHours()}:${String(now.getMinutes()).padStart(2, "0")} ✓✓</time>`;
+    document.getElementById("openWa").href = `https://wa.me/${storeWa}?text=${encodeURIComponent(message)}`;
+    document.getElementById("previewNote").textContent = storeWa
+      ? "Tocá «Abrir en WhatsApp»: se abre el chat del negocio con el pedido ya escrito."
+      : "En la tienda real, este botón abre el WhatsApp del negocio con el pedido ya escrito: el cliente solo toca «Enviar».";
+    open("previewSheet");
+  });
+
+  document.getElementById("newOrder").addEventListener("click", () => { cart.clear(); form.reset(); document.getElementById("addressField").hidden = true; closeAll(); window.scrollTo({ top: 0, behavior: "smooth" }); });
+
+  renderCatalog();
+  renderCart();
+})();
+</script>
+</body>
+</html>

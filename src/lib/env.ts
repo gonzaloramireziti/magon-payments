@@ -65,6 +65,13 @@ export const notify = {
   discordAlertsWebhook: process.env.DISCORD_ALERTS_WEBHOOK ?? "",
 };
 
+// Buscador de prospectos: proveedor de búsqueda web (uno de los dos; si están ambos se usa Serper).
+export const prospectFinder = {
+  serperApiKey: process.env.SERPER_API_KEY ?? "",
+  braveApiKey: process.env.BRAVE_SEARCH_API_KEY ?? "",
+  timeoutMs: Number(process.env.PROSPECT_SEARCH_TIMEOUT_MS ?? 12000),
+};
+
 // Clave de la bóveda de credenciales (32 bytes en base64). Nunca va al repo ni al navegador.
 export const vaultKeyRaw = process.env.VAULT_KEY ?? "";
 

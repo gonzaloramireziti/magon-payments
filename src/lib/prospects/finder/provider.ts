@@ -25,7 +25,12 @@ async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
     const response = await fetch(url, { ...init, signal: controller.signal, cache: "no-store" });
     if (response.status === 401 || response.status === 403) throw new SearchProviderError("La API key del buscador no es válida");
     if (response.status === 429) throw new SearchProviderError("Se agotó el cupo del buscador por ahora. Probá más tarde.");
-    if (!response.ok) throw new SearchProviderError(`El buscador respondió ${response.status}`);
+    if (!response.ok) {
+      // El proveedor explica el motivo en el cuerpo (créditos agotados, parámetro inválido...): se muestra en el panel.
+      const detail = (await response.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 300);
+      console.error("[prospect-finder] búsqueda rechazada", response.status, detail);
+      throw new SearchProviderError(`El buscador respondió ${response.status}${detail ? `: ${detail}` : ""}`);
+    }
     return await response.json();
   } catch (error) {
     if (error instanceof SearchProviderError) throw error;
@@ -42,7 +47,8 @@ const serper = (apiKey: string): SearchProvider => ({
     const data = (await fetchJson("https://google.serper.dev/search", {
       method: "POST",
       headers: { "x-api-key": apiKey, "content-type": "application/json" },
-      body: JSON.stringify({ q: query, gl: "ar", hl: "es-419", num: 20, page }),
+      // Sin `num`: Google lo dio de baja en 2025 y pedir más de 10 resultados puede hacer fallar la búsqueda.
+      body: JSON.stringify({ q: query, gl: "ar", hl: "es", page }),
     })) as { organic?: Array<{ title?: string; link?: string; snippet?: string }> };
     return (data.organic ?? []).map((r) => ({ title: r.title ?? "", url: r.link ?? "", snippet: r.snippet ?? "" }));
   },

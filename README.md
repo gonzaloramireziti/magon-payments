@@ -69,6 +69,12 @@ npm run dev                  # http://localhost:3000
 > Para Proyectos, Ventas y la Agenda, ejecutá `supabase/migrations/015_projects_sales_agenda.sql`.
 > Los recordatorios de la agenda se mandan desde el mismo cron frecuente del monitoreo (cada 10 minutos).
 
+> Para los extras variables de la factura (por ejemplo, sorteos que se cobran por unidad), ejecutá
+> `supabase/migrations/016_invoice_extras.sql`. En Clientes → ⋯ → **Extras del mes** se crean conceptos por
+> cliente («Sorteo», US$ 300 c/u) y se carga la cantidad de cada mes. Se suman a la factura de ese mes: si
+> la moneda es distinta a la del cliente se convierte con la cotización del dólar del día de la carga
+> (la del resumen) y queda fija. Con la factura paga ya no se pueden modificar.
+
 > El backend usa la **service role key** (solo servidor). Las tablas tienen RLS activado sin políticas, así que `anon`/`authenticated` no acceden a nada.
 
 ### 2. Variables de entorno

@@ -57,7 +57,7 @@ export const STAGES: Array<{ value: LeadStage; label: string; color: string }> =
   { value: "lost", label: "Perdido", color: "gray" },
 ];
 const OPEN: LeadStage[] = ["new", "contacted", "proposal", "negotiation"];
-const SOURCES = ["Referido", "Instagram", "LinkedIn", "Web", "Prospector", "Cliente actual", "Otro"];
+const SOURCES = ["Referido", "Instagram", "Facebook", "LinkedIn", "Web", "Vendedor", "Prospector", "Cliente actual", "Otro"];
 
 function money(amount: number, currency: string) {
   return `${currency === "USD" ? "US$" : "$"} ${amount.toLocaleString("es-AR", { maximumFractionDigits: 0 })}`;

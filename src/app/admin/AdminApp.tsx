@@ -47,6 +47,7 @@ import {
   IconServer,
   IconBriefcase,
   IconTargetArrow,
+  IconUserSearch,
 } from "@tabler/icons-react";
 import { Brand } from "./Brand";
 import { Board, applyLocal, type TicketChanges } from "./board/Board";
@@ -76,6 +77,7 @@ import { TimeSection } from "./sections/Time";
 import { InfraSection } from "./sections/Infra";
 import { ProjectsSection, type Project } from "./sections/Projects";
 import { SalesSection } from "./sections/Sales";
+import { ProspectsSection } from "./sections/Prospects";
 import { HeaderTimer } from "./sections/TimeWidgets";
 import { refreshTimer } from "./lib/time";
 import { roleLabel, type Permission } from "@/lib/admin/roles";
@@ -91,6 +93,7 @@ type SectionId =
   | "horas"
   | "resumen"
   | "clientes"
+  | "prospectos"
   | "ventas"
   | "cobros"
   | "costos"
@@ -107,6 +110,7 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; icon: typeof IconH
   { id: "horas", label: "Horas", icon: IconClockHour4 },
   { id: "resumen", label: "Resumen", icon: IconChartPie, permission: "finance" },
   { id: "clientes", label: "Clientes", icon: IconBuildingStore, permission: "manage" },
+  { id: "prospectos", label: "Prospectos", icon: IconUserSearch, permission: "manage" },
   { id: "ventas", label: "Ventas", icon: IconTargetArrow, permission: "manage" },
   { id: "cobros", label: "Cobros", icon: IconCash, permission: "finance" },
   { id: "costos", label: "Costos", icon: IconReceipt2, permission: "finance" },
@@ -594,6 +598,7 @@ export function AdminApp({ me }: { me: Me }) {
         {section === "proyectos" && (
           <ProjectsSection me={me} projects={projects} state={projectsState} clients={clients} users={users} onChange={setProjects} />
         )}
+        {section === "prospectos" && allowed("prospectos") && <ProspectsSection clients={clients} />}
         {section === "ventas" && allowed("ventas") && <SalesSection users={users} onClientCreated={loadClients} />}
         {section === "tablero" && (
           <Board

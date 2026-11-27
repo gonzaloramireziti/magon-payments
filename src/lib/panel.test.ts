@@ -118,3 +118,37 @@ describe("resumen mensual al cliente", () => {
     expect(text).toContain("Sin caídas");
   });
 });
+
+describe("prospectos", async () => {
+  const { parseProspect, leadNotesFor } = await import("./prospects/service");
+  const base = { name: " Juan Pérez ", projectTitle: "Landing page para su negocio", source: "instagram", phone: "11 5555-5555" };
+
+  it("arma el alta con los campos obligatorios", () => {
+    const values = parseProspect(base);
+    expect(values.name).toBe("Juan Pérez");
+    expect(values.project_title).toBe("Landing page para su negocio");
+    expect(values.phone).toBe("11 5555-5555");
+    expect(values.alt_contact).toBeNull();
+  });
+  it("pide teléfono u otro contacto", () => {
+    expect(() => parseProspect({ ...base, phone: "  " })).toThrow(/teléfono u otro/);
+    expect(parseProspect({ ...base, phone: "", altContact: "@juanperez" }).alt_contact).toBe("@juanperez");
+  });
+  it("en una edición mira cómo queda el registro completo", () => {
+    expect(() => parseProspect({ phone: "" }, { phone: "11", alt_contact: null })).toThrow(/teléfono u otro/);
+    expect(parseProspect({ phone: "" }, { phone: "11", alt_contact: "a@b.com" })).toEqual({ phone: null });
+  });
+  it("valida fuente e interés", () => {
+    expect(() => parseProspect({ ...base, source: "tiktok" })).toThrow(/fuente/);
+    expect(() => parseProspect({ ...base, interestLevel: "altísimo" })).toThrow(/interés/);
+    expect(parseProspect({ ...base, interestLevel: "" }).interest_level).toBeNull();
+  });
+  it("el cliente que recomendó solo queda si la fuente es «recomendado»", () => {
+    expect(parseProspect({ ...base, source: "referral", referredByClientId: "c1" }).referred_by_client_id).toBe("c1");
+    expect(parseProspect({ ...base, source: "web", referredByClientId: "c1" }).referred_by_client_id).toBeNull();
+  });
+  it("pasa los datos a las notas del lead", () => {
+    const notes = leadNotesFor({ project_title: "App", alt_contact: "@x", interest_level: "high", referred_by_name: "Acme", notes: "Llamar a la tarde" });
+    expect(notes).toBe("Proyecto: App\nOtro contacto: @x\nInterés: Alto\nRecomendado por: Acme\n\nLlamar a la tarde");
+  });
+});

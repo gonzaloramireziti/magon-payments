@@ -5,6 +5,7 @@ import {
   buildReporterMessageEmail,
   buildReporterStatusEmail,
   channelProblems,
+  normalizeDiscordWebhook,
   parseChannels,
   parseEvents,
   type Channel,
@@ -299,5 +300,60 @@ export async function notifyUser(userId: string, event: string, message: { subje
   } catch (error) {
     console.error("[notify] aviso a usuario", error);
     return false;
+  }
+}
+
+/**
+ * Alerta solo por Discord (reunión en 1 hora, ticket demorado): al webhook personal de cada
+ * destinatario que lo tenga cargado en «Mis avisos» y, si está configurado, al canal del equipo
+ * (DISCORD_ALERTS_WEBHOOK). Sin `userIds` va a los administradores. Nunca tira error.
+ */
+export async function notifyDiscord(
+  event: string,
+  text: string,
+  options: { userIds?: string[]; ticketId?: string | null } = {}
+): Promise<number> {
+  try {
+    const supabase = getSupabaseAdmin();
+    let rows: Array<{ id: string; notify_channels: unknown }> = [];
+    if (options.userIds?.length) {
+      const { data, error } = await supabase.from("admin_users").select("id,notify_channels").eq("active", true).in("id", options.userIds);
+      if (error) throw error;
+      rows = data ?? [];
+    } else {
+      let { data, error } = await supabase.from("admin_users").select("id,notify_channels").eq("active", true).eq("role", "admin");
+      if (error && error.code === "42703") {
+        ({ data, error } = await supabase.from("admin_users").select("id,notify_channels").eq("active", true));
+      }
+      if (error) throw error;
+      rows = data ?? [];
+    }
+
+    // Un webhook recibe el mensaje una sola vez aunque lo compartan varios usuarios.
+    const targets = new Map<string, string | null>();
+    for (const row of rows) {
+      const webhook = parseChannels(row.notify_channels).discord.webhook;
+      if (webhook && !targets.has(webhook)) targets.set(webhook, row.id);
+    }
+    const team = normalizeDiscordWebhook(notify.discordAlertsWebhook);
+    if (team && !targets.has(team)) targets.set(team, null);
+
+    let sent = 0;
+    await Promise.allSettled(
+      [...targets].map(async ([webhook, userId]) => {
+        try {
+          await post(webhook, { content: text.slice(0, 1900), username: "Magon" });
+          sent += 1;
+          if (userId) await log({ userId, channel: "discord", event, ticketId: options.ticketId ?? null, ok: true });
+        } catch (err) {
+          if (userId) await log({ userId, channel: "discord", event, ticketId: options.ticketId ?? null, ok: false, error: (err as Error).message });
+          else console.error(`[notify] Discord del equipo (${event})`, (err as Error).message);
+        }
+      })
+    );
+    return sent;
+  } catch (error) {
+    console.error("[notify] Discord", error);
+    return 0;
   }
 }

@@ -70,6 +70,13 @@ npm run dev                  # http://localhost:3000
 > Los recordatorios de la agenda se mandan desde el mismo cron frecuente del monitoreo (cada 10 minutos).
 
 > Para la sección Prospectos, ejecutá `supabase/migrations/016_prospects.sql` (después de la 015).
+> Para las reuniones con prospectos, ejecutá después `supabase/migrations/017_prospect_meetings.sql`.
+
+> Para las alertas de Discord, ejecutá `supabase/migrations/018_discord_alerts.sql`. Desde el cron frecuente
+> (cada 10 minutos) avisa **1 hora antes de cada reunión** a quien la agendó y cuando un **ticket lleva 2 horas
+> sin resolverse** a su responsable (o a los administradores si no tiene), una sola vez por ticket; «Esperando
+> al cliente» no cuenta. Llega al webhook de Discord que cada uno carga en *Mis avisos* y, si se define
+> `DISCORD_ALERTS_WEBHOOK`, también a ese canal del equipo.
 
 > El backend usa la **service role key** (solo servidor). Las tablas tienen RLS activado sin políticas, así que `anon`/`authenticated` no acceden a nada.
 
@@ -217,6 +224,9 @@ UI sencilla para cargar/editar clientes, ver la **deuda** de cada uno y **confir
    teléfono u otro contacto (uno de los dos es obligatorio), título del proyecto, observaciones, nivel de
    interés (opcional) y fuente (recomendado por un cliente, Instagram, Web, Facebook o vendedor). Se
    filtra por fuente e interés, y «Pasar a Ventas» crea el prospecto de Ventas en etapa «Nuevo».
+   Cada prospecto tiene sus **reuniones**: presenciales (dirección opcional, con link a Maps) o virtuales
+   (Google Meet, Discord, WhatsApp o Zoom, con link opcional), con día y hora. Se guardan en la agenda de
+   quien las carga: aparecen en Mi día y a la hora llega el aviso con la dirección o el link.
 11. **Ventas** (admins): prospectos por etapa (nuevo → contactado → propuesta → negociando), con
    presupuesto, abono mensual esperado y próximo paso con fecha. «Ganado: pasar a cliente» crea el
    cliente con su KEY y el abono, facturando desde el mes siguiente. Los seguimientos vencidos

@@ -61,6 +61,8 @@ export const notify = {
   evolutionKey: process.env.EVOLUTION_API_KEY ?? "",
   evolutionInstance: process.env.EVOLUTION_INSTANCE ?? "",
   timeoutMs: Number(process.env.NOTIFY_TIMEOUT_MS ?? 6000),
+  // Canal de Discord del equipo (opcional) para las alertas de reuniones y tickets demorados.
+  discordAlertsWebhook: process.env.DISCORD_ALERTS_WEBHOOK ?? "",
 };
 
 // Clave de la bóveda de credenciales (32 bytes en base64). Nunca va al repo ni al navegador.

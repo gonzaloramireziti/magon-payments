@@ -152,3 +152,97 @@ describe("prospectos", async () => {
     expect(notes).toBe("Proyecto: App\nOtro contacto: @x\nInterés: Alto\nRecomendado por: Acme\n\nLlamar a la tarde");
   });
 });
+
+describe("reuniones", async () => {
+  const { parseMeeting, meetingSummary, normalizeUrl } = await import("./agenda/meeting");
+
+  it("presencial con dirección opcional, sin plataforma ni link", () => {
+    expect(parseMeeting({ meetingMode: "in_person", location: " Av. Corrientes 1234 ", platform: "zoom", meetingUrl: "zoom.us/j/1" })).toEqual({
+      meeting_mode: "in_person",
+      location: "Av. Corrientes 1234",
+      platform: null,
+      meeting_url: null,
+    });
+    expect(parseMeeting({ meetingMode: "in_person" }).location).toBeNull();
+  });
+  it("virtual exige plataforma; el link es opcional y se completa", () => {
+    expect(() => parseMeeting({ meetingMode: "virtual" })).toThrow(/por dónde/);
+    expect(() => parseMeeting({ meetingMode: "virtual", platform: "teams" })).toThrow(/por dónde/);
+    const m = parseMeeting({ meetingMode: "virtual", platform: "meet", meetingUrl: "meet.google.com/abc-defg-hij", location: "x" });
+    expect(m).toEqual({ meeting_mode: "virtual", location: null, platform: "meet", meeting_url: "https://meet.google.com/abc-defg-hij" });
+    expect(parseMeeting({ meetingMode: "virtual", platform: "whatsapp", meetingUrl: "" }).meeting_url).toBeNull();
+  });
+  it("rechaza links inválidos y modos desconocidos", () => {
+    expect(() => normalizeUrl("no es un link")).toThrow(/link/);
+    expect(() => parseMeeting({ meetingMode: "telepatía" })).toThrow(/presencial o virtual/);
+  });
+  it("sin modo es un recordatorio común", () => {
+    expect(parseMeeting({ meetingMode: null }).meeting_mode).toBeNull();
+  });
+  it("resume dónde es para el aviso", () => {
+    expect(meetingSummary({ meeting_mode: "in_person", location: "Oficina", platform: null, meeting_url: null })).toBe("Presencial · Oficina");
+    expect(meetingSummary({ meeting_mode: "virtual", location: null, platform: "discord", meeting_url: null })).toBe("Discord");
+    expect(meetingSummary({ meeting_mode: "virtual", location: null, platform: "zoom", meeting_url: "https://zoom.us/j/1" })).toBe("Zoom · https://zoom.us/j/1");
+    expect(meetingSummary({ meeting_mode: null, location: null, platform: null, meeting_url: null })).toBeNull();
+  });
+});
+
+describe("alertas de Discord", async () => {
+  const { buildMeetingPreAlert } = await import("./agenda/meeting");
+  const { buildStaleTicketAlert, elapsedLabel } = await import("./tickets/staleAlerts");
+
+  it("reunión en 1 hora con hora de Argentina, lugar y link", () => {
+    const text = buildMeetingPreAlert(
+      {
+        title: "Reunión con Juan",
+        due_at: "2026-11-27T18:00:00.000Z",
+        notes: null,
+        about: "Juan Pérez",
+        meeting_mode: "virtual",
+        location: null,
+        platform: "meet",
+        meeting_url: "https://meet.google.com/abc",
+      },
+      "https://panel.magon.ar/"
+    );
+    expect(text).toBe(
+      "⏳ **En 1 hora:** Reunión con Juan (15:00 hs)\nJuan Pérez\n🎥 Google Meet · https://meet.google.com/abc\nhttps://panel.magon.ar/admin#inicio"
+    );
+  });
+  it("presencial muestra la dirección", () => {
+    const text = buildMeetingPreAlert({
+      title: "Visita",
+      due_at: "2026-11-27T13:30:00.000Z",
+      notes: "Llevar la propuesta",
+      about: null,
+      meeting_mode: "in_person",
+      location: "Av. Corrientes 1234",
+      platform: null,
+      meeting_url: null,
+    });
+    expect(text).toBe("⏳ **En 1 hora:** Visita (10:30 hs)\n📍 Presencial · Av. Corrientes 1234\nLlevar la propuesta");
+  });
+  it("cuánto lleva un ticket", () => {
+    const now = new Date("2026-11-27T15:15:00Z");
+    expect(elapsedLabel("2026-11-27T13:00:00Z", now)).toBe("2 h 15 min");
+    expect(elapsedLabel("2026-11-27T13:15:00Z", now)).toBe("2 h");
+    expect(elapsedLabel("2026-11-27T15:05:00Z", now)).toBe("10 min");
+  });
+  it("ticket demorado con responsable o sin él", () => {
+    const now = new Date("2026-11-27T15:00:00Z");
+    const ticket = {
+      id: "t1",
+      number: 42,
+      title: "No carga el login",
+      urgency: "high",
+      status: "in_progress",
+      created_at: "2026-11-27T13:00:00Z",
+      client_name: "Acme",
+      assignee_name: "Gonzalo",
+    };
+    expect(buildStaleTicketAlert(ticket, "https://panel.magon.ar", now)).toBe(
+      "⚠️ **Ticket #42 lleva 2 h sin resolver** · Acme\nNo carga el login\nEn desarrollo · urgencia alta · responsable: Gonzalo\nhttps://panel.magon.ar/admin?ticket=t1"
+    );
+    expect(buildStaleTicketAlert({ ...ticket, assignee_name: null }, "", now)).toContain("sin responsable");
+  });
+});

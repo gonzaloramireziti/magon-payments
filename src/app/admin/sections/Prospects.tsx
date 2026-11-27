@@ -6,6 +6,7 @@ import {
   Anchor,
   Badge,
   Button,
+  Divider,
   Group,
   Modal,
   Paper,
@@ -23,6 +24,7 @@ import { IconArrowRight, IconBrandWhatsapp, IconPlus, IconSearch } from "@tabler
 import { api, notifyError, notifyOk } from "../lib/api";
 import { normalizeText, relative, shortDate } from "../lib/format";
 import { StatCard } from "./StatCard";
+import { meetingWhen, ProspectMeetings } from "./ProspectMeetings";
 
 export type ProspectSource = "referral" | "instagram" | "web" | "facebook" | "seller";
 export type InterestLevel = "low" | "medium" | "high";
@@ -42,6 +44,7 @@ export type Prospect = {
   created_by_name: string | null;
   created_at: string;
   updated_at: string;
+  next_meeting: { id: string; due_at: string } | null;
 };
 
 const SOURCES: Array<{ value: ProspectSource; label: string }> = [
@@ -175,7 +178,7 @@ export function ProspectsSection({ clients }: { clients: ClientOption[] }) {
           />
         </Group>
 
-        <Table.ScrollContainer minWidth={760}>
+        <Table.ScrollContainer minWidth={880}>
           <Table highlightOnHover verticalSpacing="xs">
             <Table.Thead>
               <Table.Tr>
@@ -184,6 +187,7 @@ export function ProspectsSection({ clients }: { clients: ClientOption[] }) {
                 <Table.Th>Proyecto</Table.Th>
                 <Table.Th>Interés</Table.Th>
                 <Table.Th>Fuente</Table.Th>
+                <Table.Th>Próxima reunión</Table.Th>
                 <Table.Th>Alta</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -249,6 +253,17 @@ export function ProspectsSection({ clients }: { clients: ClientOption[] }) {
                       )}
                     </Table.Td>
                     <Table.Td>
+                      {p.next_meeting ? (
+                        <Text size="sm" c={new Date(p.next_meeting.due_at).getTime() < Date.now() ? "red" : undefined}>
+                          {meetingWhen(p.next_meeting.due_at)}
+                        </Text>
+                      ) : (
+                        <Text size="xs" c="dimmed">
+                          —
+                        </Text>
+                      )}
+                    </Table.Td>
+                    <Table.Td>
                       <Text size="sm" title={shortDate(p.created_at)}>
                         {relative(p.created_at)}
                       </Text>
@@ -282,7 +297,7 @@ export function ProspectsSection({ clients }: { clients: ClientOption[] }) {
 }
 
 function ProspectModal({
-  prospect,
+  prospect: initialProspect,
   clients,
   onClose,
   onSaved,
@@ -292,6 +307,10 @@ function ProspectModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  // Al «Guardar y agendar reunión» un prospecto nuevo pasa a ser existente sin cerrar el modal.
+  const [prospect, setProspect] = useState<Partial<Prospect>>(initialProspect);
+  const [scheduleOnOpen, setScheduleOnOpen] = useState(false);
+  const [changed, setChanged] = useState(false);
   const [form, setForm] = useState({
     name: prospect.name ?? "",
     phone: prospect.phone ?? "",
@@ -308,11 +327,32 @@ function ProspectModal({
   const missingContact = !form.phone.trim() && !form.altContact.trim();
   const valid = form.name.trim() && form.projectTitle.trim() && form.source && !missingContact;
 
-  async function persist() {
-    await api("/api/admin/prospects", {
+  async function persist(): Promise<Prospect> {
+    const data = await api<{ prospect: Prospect }>("/api/admin/prospects", {
       method: "POST",
       json: { ...(prospect.id ? { id: prospect.id } : {}), ...form },
     });
+    return data.prospect;
+  }
+
+  async function saveAndSchedule() {
+    setSaving(true);
+    try {
+      const saved = await persist();
+      setProspect(saved);
+      setScheduleOnOpen(true);
+      setChanged(true);
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function close() {
+    // Si se creó el prospecto acá adentro, la lista tiene que refrescarse aunque se cierre sin guardar.
+    if (changed) onSaved();
+    else onClose();
   }
 
   async function save() {
@@ -353,7 +393,7 @@ function ProspectModal({
   }
 
   return (
-    <Modal opened onClose={onClose} title={prospect.id ? prospect.name : "Nuevo prospecto"} size="lg">
+    <Modal opened onClose={close} title={prospect.id ? prospect.name : "Nuevo prospecto"} size="lg">
       <Stack gap="sm">
         <TextInput
           label="Nombre del cliente"
@@ -362,17 +402,17 @@ function ProspectModal({
           onChange={(e) => setForm({ ...form, name: e.currentTarget.value })}
           data-autofocus
         />
-        <Group grow align="flex-start">
+        <Group grow align="flex-end">
           <TextInput
             label="Teléfono"
             placeholder="+54 9 11 …"
             value={form.phone}
-            description="Teléfono u otro contacto: uno es obligatorio"
+            description="Este u otro contacto, uno es obligatorio"
             onChange={(e) => setForm({ ...form, phone: e.currentTarget.value })}
           />
           <TextInput
             label="Otro contacto"
-            description={form.phone.trim() ? "Opcional" : "Email, Instagram… si no tiene teléfono"}
+            description={form.phone.trim() ? "Opcional" : "Email, Instagram…"}
             value={form.altContact}
             onChange={(e) => setForm({ ...form, altContact: e.currentTarget.value })}
           />
@@ -384,7 +424,7 @@ function ProspectModal({
           value={form.projectTitle}
           onChange={(e) => setForm({ ...form, projectTitle: e.currentTarget.value })}
         />
-        <Group grow align="flex-start">
+        <Group grow align="flex-end">
           <Select
             label="Fuente del contacto"
             withAsterisk
@@ -393,8 +433,7 @@ function ProspectModal({
             onChange={(v) => setForm({ ...form, source: v as ProspectSource | null, referredByClientId: v === "referral" ? form.referredByClientId : null })}
           />
           <Select
-            label="Nivel de interés"
-            description="Opcional"
+            label="Nivel de interés (opcional)"
             data={[
               { value: "high", label: "Alto" },
               { value: "medium", label: "Medio" },
@@ -423,6 +462,20 @@ function ProspectModal({
           value={form.notes}
           onChange={(e) => setForm({ ...form, notes: e.currentTarget.value })}
         />
+        <Divider />
+        {prospect.id ? (
+          <ProspectMeetings prospectId={prospect.id} startAdding={scheduleOnOpen} onChange={() => setChanged(true)} />
+        ) : (
+          <Group justify="space-between">
+            <Text size="xs" c="dimmed">
+              Guardalo para agendar una reunión presencial o virtual.
+            </Text>
+            <Button size="xs" variant="light" onClick={saveAndSchedule} loading={saving} disabled={!valid}>
+              Guardar y agendar reunión
+            </Button>
+          </Group>
+        )}
+        <Divider />
         {prospect.id && (
           <Text size="xs" c="dimmed">
             Cargado {relative(prospect.created_at!)}
@@ -444,8 +497,8 @@ function ProspectModal({
             )}
           </Group>
           <Group gap="xs">
-            <Button variant="default" onClick={onClose}>
-              Cancelar
+            <Button variant="default" onClick={close}>
+              {changed ? "Cerrar" : "Cancelar"}
             </Button>
             <Button onClick={save} loading={saving} disabled={!valid}>
               Guardar

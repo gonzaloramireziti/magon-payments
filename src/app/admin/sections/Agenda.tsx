@@ -5,6 +5,8 @@ import { ActionIcon, Badge, Button, Checkbox, Group, Modal, Paper, Select, Stack
 import { IconCalendarPlus, IconTrash } from "@tabler/icons-react";
 import { api, notifyError } from "../lib/api";
 import { todayLocal } from "../lib/time";
+import { MeetingPlace } from "./ProspectMeetings";
+import type { MeetingMode, MeetingPlatform } from "@/lib/agenda/meeting";
 
 export type Reminder = {
   id: string;
@@ -17,6 +19,13 @@ export type Reminder = {
   lead_name: string | null;
   ticket_id: string | null;
   ticket_number: number | null;
+  // Migración 017: reunión con un prospecto, presencial o virtual (pueden venir vacíos).
+  prospect_id?: string | null;
+  prospect_name?: string | null;
+  meeting_mode?: MeetingMode | null;
+  location?: string | null;
+  platform?: MeetingPlatform | null;
+  meeting_url?: string | null;
   notes: string | null;
   done_at: string | null;
 };
@@ -106,7 +115,14 @@ export function AgendaCard({ clients }: { clients: Array<{ id: string; name: str
       <Stack gap={4}>
         {visible.map((reminder) => {
           const overdue = !reminder.done_at && new Date(reminder.due_at).getTime() < Date.now();
-          const about = [reminder.client_name, reminder.lead_name, reminder.ticket_number ? `#${reminder.ticket_number}` : null].filter(Boolean).join(" · ");
+          const about = [
+            reminder.client_name,
+            reminder.lead_name,
+            reminder.prospect_name && reminder.prospect_name !== reminder.lead_name ? reminder.prospect_name : null,
+            reminder.ticket_number ? `#${reminder.ticket_number}` : null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <Group key={reminder.id} justify="space-between" wrap="nowrap" gap="xs">
               <Checkbox
@@ -122,6 +138,16 @@ export function AgendaCard({ clients }: { clients: Array<{ id: string; name: str
                       {when(reminder.due_at)}
                       {about ? ` · ${about}` : ""}
                     </Text>
+                    {reminder.meeting_mode && (
+                      <MeetingPlace
+                        meeting={{
+                          meeting_mode: reminder.meeting_mode,
+                          location: reminder.location ?? null,
+                          platform: reminder.platform ?? null,
+                          meeting_url: reminder.meeting_url ?? null,
+                        }}
+                      />
+                    )}
                   </div>
                 }
               />

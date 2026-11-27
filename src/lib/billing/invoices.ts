@@ -8,6 +8,7 @@ import { addMonths, formatPeriodLabel, localDateParts } from "@/lib/subscription
 import { DEFAULT_SERVICE_DESCRIPTION, INVOICE_ISSUER, isServiceType } from "@/lib/billing/config";
 import { buildInvoicePdf, type InvoiceData } from "@/lib/billing/invoicePdf";
 import { NoticeError } from "@/lib/billing/notices";
+import { extrasForInvoice, extraLine } from "@/lib/billing/extras";
 
 type ClientRecord = {
   id: string;
@@ -44,18 +45,22 @@ async function invoiceFor(client: ClientRecord, period: string): Promise<Invoice
   await getSubscriptionStatus(client.client_key);
   const { data, error } = await getSupabaseAdmin()
     .from("invoices")
-    .select("amount,currency,due_date,status,paid_at")
+    .select("*")
     .eq("client_id", client.id)
     .eq("period", period)
     .maybeSingle();
   if (error) throw error;
   if (!data || data.status === "canceled") return null;
 
+  const currency = (data.currency as string) ?? "ARS";
+  const extrasAmount = Number(data.extras_amount) || 0;
+  const extras = extrasAmount > 0 ? await extrasForInvoice(client.id, period) : [];
+
   return {
     number: await invoiceNumber(client.id, period),
     issueDate: `${addMonths(period, 1)}-01`,
     dueDate: data.due_date as string,
-    currency: (data.currency as string) ?? "ARS",
+    currency,
     status: data.status as InvoiceData["status"],
     paidAt: data.paid_at ? localDateParts(new Date(data.paid_at as string), subscription.timezone).today : null,
     billTo: { name: client.name, email: client.email },
@@ -64,8 +69,9 @@ async function invoiceFor(client: ClientRecord, period: string): Promise<Invoice
         description: client.service_description?.trim() || DEFAULT_SERVICE_DESCRIPTION,
         detail: `Período: ${formatPeriodLabel(period)}`,
         quantity: 1,
-        unitAmount: Number(data.amount) || 0,
+        unitAmount: (Number(data.amount) || 0) - extrasAmount,
       },
+      ...extras.map((extra) => extraLine(extra, currency, formatPeriodLabel(period))),
     ],
     issuer: INVOICE_ISSUER,
   };

@@ -39,11 +39,13 @@ import {
   IconFileInvoice,
   IconPencil,
   IconPlus,
+  IconReceipt,
   IconSearch,
   IconTrash,
 } from "@tabler/icons-react";
 import { api, notifyError, notifyOk } from "../lib/api";
 import { ClientReportModal } from "./ClientReport";
+import { ClientExtrasModal } from "./ClientExtras";
 import { money, normalizeText, shortDate } from "../lib/format";
 
 // Tipos de servicio (ver SERVICE_TYPES en lib/billing/config.ts). Por ahora solo cobro recurrente.
@@ -116,6 +118,7 @@ export function Clients({
   const [editing, setEditing] = useState<Client | "new" | null>(null);
   const [paying, setPaying] = useState<Client | null>(null);
   const [reporting, setReporting] = useState<Client | null>(null);
+  const [extras, setExtras] = useState<Client | null>(null);
 
   useEffect(() => {
     if (initialSearch) {
@@ -180,6 +183,9 @@ export function Clients({
         <Menu.Dropdown>
           <Menu.Item leftSection={<IconPencil size={14} />} onClick={() => setEditing(client)}>
             Editar
+          </Menu.Item>
+          <Menu.Item leftSection={<IconReceipt size={14} />} onClick={() => setExtras(client)}>
+            Extras del mes (sorteos, etc.)
           </Menu.Item>
           <Menu.Item leftSection={<IconCash size={14} />} onClick={() => setPaying(client)}>
             Confirmar pago
@@ -352,6 +358,7 @@ export function Clients({
           }}
         />
       )}
+      {extras && <ClientExtrasModal client={extras} onClose={() => setExtras(null)} onChanged={() => void load()} />}
       {reporting && <ClientReportModal client={reporting} onClose={() => setReporting(null)} />}
       {paying && (
         <PaymentModal

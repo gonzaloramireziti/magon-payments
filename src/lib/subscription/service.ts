@@ -9,6 +9,7 @@ import {
   type PeriodInfo,
 } from "@/lib/subscription/period";
 import { createGalioPayPayment } from "@/lib/galiopay/client";
+import { extrasByPeriod } from "@/lib/billing/extras";
 
 export type ClientRow = {
   id: string;
@@ -150,14 +151,21 @@ async function ensureInvoices(client: ClientRow, info: PeriodInfo): Promise<void
   }
   if (periods.length === 0) return;
 
-  const rows = periods.map((period) => ({
-    client_id: client.id,
-    period,
-    amount: toNumber(client.monthly_amount),
-    currency: client.currency,
-    due_date: dueDateForPeriod(period, subscription.dueDay),
-    status: "pending",
-  }));
+  // Extras variables cargados en el período (sorteos, etc.): se suman al abono al generar la factura.
+  // `extras_amount` va solo si hay extras, así sin la migración 020 la generación sigue igual.
+  const extras = await extrasByPeriod(client.id, info.billingPeriod);
+  const rows = periods.map((period) => {
+    const extra = extras.get(period) ?? 0;
+    return {
+      client_id: client.id,
+      period,
+      amount: toNumber(client.monthly_amount) + extra,
+      ...(extras.size > 0 ? { extras_amount: extra } : {}),
+      currency: client.currency,
+      due_date: dueDateForPeriod(period, subscription.dueDay),
+      status: "pending",
+    };
+  });
 
   const { error } = await supabase
     .from("invoices")

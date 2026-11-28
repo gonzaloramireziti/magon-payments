@@ -1,4 +1,4 @@
-import { appUrl } from "@/lib/env";
+import { prospectFinder } from "@/lib/env";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { ProspectError, saveProspect } from "@/lib/prospects/service";
 import { CATEGORIES, findCategory, type Category } from "./categories";
@@ -62,7 +62,7 @@ function enrich(row: FindRow): ProspectFind {
   const type = findProjectType(row.project_type) ?? PROJECT_TYPES[0];
   const category = findCategory(row.category_id);
   const name = row.display_name || `@${row.ig_handle}`;
-  const demo = demoUrl(appUrl, type, { name: row.display_name, category });
+  const demo = demoUrl(prospectFinder.demoBaseUrl, type, { name: row.display_name, category });
   return {
     ...row,
     locality_name: findLocality(row.locality_id)?.name ?? row.locality_id,
@@ -83,7 +83,7 @@ export function finderConfig() {
   const provider = getSearchProvider();
   return {
     provider: provider?.name ?? null,
-    projectTypes: PROJECT_TYPES.map((t) => ({ id: t.id, label: t.label, demoUrl: demoUrl(appUrl, t, {}) })),
+    projectTypes: PROJECT_TYPES.map((t) => ({ id: t.id, label: t.label, demoUrl: demoUrl(prospectFinder.demoBaseUrl, t, {}) })),
     localities: LOCALITIES.map((l) => ({ id: l.id, name: l.name, priority: l.priority })),
     categories: CATEGORIES.map((c) => ({ id: c.id, name: c.name })),
   };

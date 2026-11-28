@@ -38,7 +38,33 @@ function applyCors(response: NextResponse, allowOrigin: string | null): NextResp
   return response;
 }
 
+// Dominio de las demos para prospectos (PROSPECT_DEMO_BASE_URL). Ahí solo se sirven las demos: el panel,
+// la API y la home no existen para quien recibe el link.
+function hostOf(raw: string | undefined): string | null {
+  if (!raw?.trim()) return null;
+  try {
+    return new URL(raw.trim()).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+// Si el dominio de demos es el mismo que el del panel, no se restringe nada (no te deja afuera del panel).
+function demoHost(): string | null {
+  const demo = hostOf(process.env.PROSPECT_DEMO_BASE_URL);
+  return demo && demo !== hostOf(process.env.NEXT_PUBLIC_APP_URL) ? demo : null;
+}
+
+const DEMO_HOME = "/prospects/whatsapp-checkout";
+
 export function middleware(request: NextRequest) {
+  const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").split(":")[0].toLowerCase();
+  const demo = demoHost();
+  if (demo && host === demo) {
+    if (request.nextUrl.pathname.startsWith("/prospects/")) return NextResponse.next();
+    return NextResponse.redirect(new URL(DEMO_HOME, request.url));
+  }
+
   if (!request.nextUrl.pathname.startsWith("/api")) {
     if (request.nextUrl.pathname === "/" && comesFromAdminReferrer(request)) {
       return NextResponse.redirect(new URL("/admin", request.url));
@@ -56,5 +82,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/api/:path*"],
+  matcher: ["/", "/api/:path*", "/admin/:path*", "/admin", "/pago/:path*", "/mock-checkout/:path*"],
 };

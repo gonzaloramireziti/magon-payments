@@ -72,7 +72,7 @@ npm run dev                  # http://localhost:3000
 > Para la sección Prospectos, ejecutá `supabase/migrations/016_prospects.sql` (después de la 015).
 > Para las reuniones con prospectos, ejecutá después `supabase/migrations/017_prospect_meetings.sql`.
 
-> Para el buscador de prospectos, ejecutá `supabase/migrations/019_prospect_finder.sql` (después de la 016) y cargá `SERPER_API_KEY` o `BRAVE_SEARCH_API_KEY`. Las demos que se mandan a los prospectos viven en `public/prospects/<tipo>/index.html` y se abren en `/prospects/<tipo>` (ej. `/prospects/whatsapp-checkout?n=Nombre&r=ropa`).
+> Para el buscador de prospectos, ejecutá `supabase/migrations/019_prospect_finder.sql` (después de la 016) y cargá `SERPER_API_KEY` o `BRAVE_SEARCH_API_KEY`. Para que el link de la demo no muestre el dominio del backend, configurá `PROSPECT_DEMO_BASE_URL` con un dominio propio apuntado a este deploy. Las demos que se mandan a los prospectos viven en `public/prospects/<tipo>/index.html` y se abren en `/prospects/<tipo>` (ej. `/prospects/whatsapp-checkout?n=Nombre&r=ropa`).
 > Para las alertas de Discord, ejecutá `supabase/migrations/018_discord_alerts.sql`. Desde el cron frecuente
 > (cada 10 minutos) avisa **1 hora antes de cada reunión** a quien la agendó y cuando un **ticket lleva 2 horas
 > sin resolverse** a su responsable (o a los administradores si no tiene), una sola vez por ticket; «Esperando

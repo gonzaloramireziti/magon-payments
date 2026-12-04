@@ -36,8 +36,8 @@ export function pendingQuestions(ticket: Ticket): number {
   return ticket.triage.questions.filter((q) => !answered.has(q.id)).length;
 }
 
-function greeting(): string {
-  const hour = new Date().getHours();
+function greeting(now: Date): string {
+  const hour = now.getHours();
   if (hour < 13) return "Buen día";
   if (hour < 20) return "Buenas tardes";
   return "Buenas noches";
@@ -62,6 +62,10 @@ export function Today({
   go: (section: "tablero" | "horas" | "resumen" | "infraestructura" | "ventas") => void;
 }) {
   const { running, available } = useTimer();
+  // La hora se toma recién en el navegador: el servidor (Vercel) corre en UTC y el saludo o la
+  // fecha no coincidirían con los de Argentina, rompiendo la hidratación (React #418).
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => setNow(new Date()), []);
   const elapsed = useElapsed(running?.runningSince);
   const [logOpen, setLogOpen] = useState(false);
   const [overview, setOverview] = useState<OverviewLite | null>(null);
@@ -131,11 +135,11 @@ export function Today({
     <Stack gap="md">
       <div>
         <Title order={1}>
-          {greeting()}, {me.name.split(" ")[0]}
+          {now ? `${greeting(now)}, ` : "Hola, "}
+          {me.name.split(" ")[0]}
         </Title>
         <Text size="sm" c="dimmed">
-          {new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long" }).format(new Date())}
-          {" · "}
+          {now && `${new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long" }).format(now)} · `}
           {mine.length ? `tenés ${mine.length} ticket(s) abiertos` : "no tenés tickets asignados"}
         </Text>
       </div>

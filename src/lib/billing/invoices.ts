@@ -38,6 +38,45 @@ async function invoiceNumber(clientId: string, period: string): Promise<string> 
   return `${invoicePrefix(clientId)}-${String(Math.max(count ?? 1, 1)).padStart(4, "0")}`;
 }
 
+type InvoiceRecord = {
+  id: string;
+  period: string;
+  amount: number | string;
+  extras_amount?: number | string | null;
+  currency: string | null;
+  due_date: string;
+  status: InvoiceData["status"];
+  paid_at: string | null;
+};
+
+// Datos de la factura a partir de la fila de `invoices` del cliente.
+async function invoiceData(client: ClientRecord, row: InvoiceRecord): Promise<InvoiceData> {
+  const period = row.period;
+  const currency = row.currency ?? "ARS";
+  const extrasAmount = Number(row.extras_amount) || 0;
+  const extras = extrasAmount > 0 ? await extrasForInvoice(client.id, period) : [];
+
+  return {
+    number: await invoiceNumber(client.id, period),
+    issueDate: `${addMonths(period, 1)}-01`,
+    dueDate: row.due_date,
+    currency,
+    status: row.status,
+    paidAt: row.paid_at ? localDateParts(new Date(row.paid_at), subscription.timezone).today : null,
+    billTo: { name: client.name, email: client.email },
+    lines: [
+      {
+        description: client.service_description?.trim() || DEFAULT_SERVICE_DESCRIPTION,
+        detail: `Período: ${formatPeriodLabel(period)}`,
+        quantity: 1,
+        unitAmount: (Number(row.amount) || 0) - extrasAmount,
+      },
+      ...extras.map((extra) => extraLine(extra, currency, formatPeriodLabel(period))),
+    ],
+    issuer: INVOICE_ISSUER,
+  };
+}
+
 async function invoiceFor(client: ClientRecord, period: string): Promise<InvoiceData | null> {
   // Solo el cobro recurrente genera factura mensual (por ahora es el único tipo).
   if (client.service_type && !isServiceType(client.service_type)) return null;
@@ -51,30 +90,7 @@ async function invoiceFor(client: ClientRecord, period: string): Promise<Invoice
     .maybeSingle();
   if (error) throw error;
   if (!data || data.status === "canceled") return null;
-
-  const currency = (data.currency as string) ?? "ARS";
-  const extrasAmount = Number(data.extras_amount) || 0;
-  const extras = extrasAmount > 0 ? await extrasForInvoice(client.id, period) : [];
-
-  return {
-    number: await invoiceNumber(client.id, period),
-    issueDate: `${addMonths(period, 1)}-01`,
-    dueDate: data.due_date as string,
-    currency,
-    status: data.status as InvoiceData["status"],
-    paidAt: data.paid_at ? localDateParts(new Date(data.paid_at as string), subscription.timezone).today : null,
-    billTo: { name: client.name, email: client.email },
-    lines: [
-      {
-        description: client.service_description?.trim() || DEFAULT_SERVICE_DESCRIPTION,
-        detail: `Período: ${formatPeriodLabel(period)}`,
-        quantity: 1,
-        unitAmount: (Number(data.amount) || 0) - extrasAmount,
-      },
-      ...extras.map((extra) => extraLine(extra, currency, formatPeriodLabel(period))),
-    ],
-    issuer: INVOICE_ISSUER,
-  };
+  return invoiceData(client, data as InvoiceRecord);
 }
 
 export async function clientInvoice(clientId: string, period: string) {
@@ -99,4 +115,27 @@ export async function allInvoices(period: string) {
   );
   if (invoices.length === 0) throw new NoticeError("NO_INVOICE", 404, `No hay facturas de ${formatPeriodLabel(period)}`);
   return { bytes: await buildInvoicePdf(invoices), filename: `Facturas-${period}.pdf` };
+}
+
+// Comprobante de una factura paga que descarga el cliente desde el portal (/api/receipts):
+// la misma factura, que al estar paga muestra la fecha de pago y el importe adeudado en cero.
+export async function paidInvoiceReceipt(clientKey: string, ref: { invoiceId?: string | null; period?: string | null }) {
+  const supabase = getSupabaseAdmin();
+  const { data: client, error: clientError } = await supabase
+    .from("clients")
+    .select(CLIENT_COLUMNS)
+    .eq("client_key", clientKey)
+    .maybeSingle();
+  if (clientError) throw clientError;
+  if (!client) throw new NoticeError("CLIENT_NOT_FOUND", 404, "Cliente no encontrado");
+
+  let query = supabase.from("invoices").select("*").eq("client_id", client.id);
+  query = ref.invoiceId ? query.eq("id", ref.invoiceId) : query.eq("period", ref.period ?? "");
+  const { data: row, error } = await query.maybeSingle();
+  if (error) throw error;
+  if (!row) throw new NoticeError("INVOICE_NOT_FOUND", 404, "Factura no encontrada");
+  if (row.status !== "paid") throw new NoticeError("INVOICE_NOT_PAID", 409, "La factura todavía no está paga");
+
+  const invoice = await invoiceData(client as ClientRecord, row as InvoiceRecord);
+  return { bytes: await buildInvoicePdf([invoice]), filename: `Factura-${invoice.number}.pdf` };
 }

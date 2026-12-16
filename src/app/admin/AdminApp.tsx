@@ -49,6 +49,7 @@ import {
   IconTargetArrow,
   IconUserSearch,
   IconRadar,
+  IconFileDollar,
 } from "@tabler/icons-react";
 import { Brand } from "./Brand";
 import { Board, applyLocal, type TicketChanges } from "./board/Board";
@@ -80,6 +81,7 @@ import { ProjectsSection, type Project } from "./sections/Projects";
 import { SalesSection } from "./sections/Sales";
 import { ProspectsSection } from "./sections/Prospects";
 import { ProspectFinderSection } from "./sections/ProspectFinder";
+import { QuotesSection } from "./sections/Quotes";
 import { HeaderTimer } from "./sections/TimeWidgets";
 import { refreshTimer } from "./lib/time";
 import { roleLabel, type Permission } from "@/lib/admin/roles";
@@ -98,6 +100,7 @@ type SectionId =
   | "prospectos"
   | "buscador"
   | "ventas"
+  | "presupuestos"
   | "cobros"
   | "costos"
   | "infraestructura"
@@ -116,6 +119,7 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; icon: typeof IconH
   { id: "prospectos", label: "Prospectos", icon: IconUserSearch, permission: "manage" },
   { id: "buscador", label: "Buscador de prospectos", icon: IconRadar, permission: "manage" },
   { id: "ventas", label: "Ventas", icon: IconTargetArrow, permission: "manage" },
+  { id: "presupuestos", label: "Presupuestos", icon: IconFileDollar, permission: "manage" },
   { id: "cobros", label: "Cobros", icon: IconCash, permission: "finance" },
   { id: "costos", label: "Costos", icon: IconReceipt2, permission: "finance" },
   { id: "infraestructura", label: "Infraestructura", icon: IconServer, permission: "manage" },
@@ -143,7 +147,7 @@ export function AdminApp({ me }: { me: Me }) {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [ticketsState, setTicketsState] = useState<"loading" | "ready" | "unavailable">("loading");
   const [users, setUsers] = useState<PanelUser[]>([]);
-  const [clients, setClients] = useState<Array<{ id: string; name: string; notes: string | null; repos?: string[] | null; active?: boolean }>>([]);
+  const [clients, setClients] = useState<Array<{ id: string; name: string; notes: string | null; repos?: string[] | null; active?: boolean; currency?: string }>>([]);
   const [openTicketId, setOpenTicketId] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsState, setProjectsState] = useState<"loading" | "ready" | "unavailable">("loading");
@@ -221,7 +225,7 @@ export function AdminApp({ me }: { me: Me }) {
   }, []);
 
   const loadClients = useCallback(() => {
-    api<{ clients: Array<{ id: string; name: string; notes: string | null; repos?: string[] | null; active?: boolean }> }>("/api/admin/clients")
+    api<{ clients: Array<{ id: string; name: string; notes: string | null; repos?: string[] | null; active?: boolean; currency?: string }> }>("/api/admin/clients")
       .then((data) => setClients(data.clients))
       .catch(() => setClients([]));
   }, []);
@@ -605,6 +609,7 @@ export function AdminApp({ me }: { me: Me }) {
         {section === "prospectos" && allowed("prospectos") && <ProspectsSection clients={clients} />}
         {section === "buscador" && allowed("buscador") && <ProspectFinderSection onOpenProspects={() => go("prospectos")} />}
         {section === "ventas" && allowed("ventas") && <SalesSection users={users} onClientCreated={loadClients} />}
+        {section === "presupuestos" && allowed("presupuestos") && <QuotesSection clients={clients} />}
         {section === "tablero" && (
           <Board
             me={me}

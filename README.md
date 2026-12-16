@@ -85,6 +85,11 @@ npm run dev                  # http://localhost:3000
 > la moneda es distinta a la del cliente se convierte con la cotización del dólar del día de la carga
 > (la del resumen) y queda fija. Con la factura paga ya no se pueden modificar.
 
+> **Presupuestos** (sección del panel, rol administrador): se arman para un prospecto (opcionalmente una de
+> sus reuniones) o para un cliente existente, con los puntos a considerar, el precio mensual (obligatorio) y el de
+> desarrollo (opcional, pago único), en ARS o USD. El PDF usa el formato de la factura de Magon Software LLC y se
+> genera al vuelo: no se guarda. No requiere migraciones nuevas (usa las tablas de la 016/017 y `clients`).
+
 > El backend usa la **service role key** (solo servidor). Las tablas tienen RLS activado sin políticas, así que `anon`/`authenticated` no acceden a nada.
 
 ### 2. Variables de entorno
@@ -189,6 +194,7 @@ https://TU-DOMINIO/api/webhooks/galiopay
 | `GET/POST/DELETE` | `/api/admin/infra` | Vencimientos y monitores (admins) |
 | `GET/POST` | `/api/cron/invoices` | Genera facturas del período y marca vencidas (`x-cron-secret`) |
 | `GET` | `/api/admin/billing/invoice?clientId=...&period=YYYY-MM` | Factura mensual en PDF (`all=1` = todos los clientes; `inline=1` la abre) |
+| `POST` | `/api/admin/quotes` | Presupuesto en PDF con el formato de la factura (prospecto/reunión o cliente; ver abajo) |
 | `GET` | `/api/receipts?key=KEY&invoiceId=...` | Comprobante de pago en PDF (factura paga) |
 | `GET` | `/api/protected` | Ejemplo de recurso protegido por suscripción |
 | `POST` | `/api/mock/pay` | Solo en modo mock: simula webhook aprobado |

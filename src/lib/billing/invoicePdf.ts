@@ -20,13 +20,13 @@ export type InvoiceData = {
   issuer: InvoiceIssuer;
 };
 
-const LETTER = { width: 612, height: 792 };
-const MARGIN = 30;
-const RIGHT = LETTER.width - MARGIN;
-const BLACK = rgb(0, 0, 0);
-const GRAY = rgb(0.502, 0.502, 0.502);
-const MUTED = rgb(0.42, 0.42, 0.42);
-const RULE = rgb(0.9216, 0.9216, 0.9216);
+export const LETTER = { width: 612, height: 792 };
+export const MARGIN = 30;
+export const RIGHT = LETTER.width - MARGIN;
+export const BLACK = rgb(0, 0, 0);
+export const GRAY = rgb(0.502, 0.502, 0.502);
+export const MUTED = rgb(0.42, 0.42, 0.42);
+export const RULE = rgb(0.9216, 0.9216, 0.9216);
 const ASCENT = 0.969; // ascendente de Inter, para ubicar el texto por su borde superior como en el modelo.
 
 const MONTHS = [
@@ -48,11 +48,11 @@ export function invoiceDate(iso: string): string {
   return y && m && d ? `${d} de ${MONTHS[m - 1]} de ${y}` : iso;
 }
 
-type Fonts = { regular: PDFFont; medium: PDFFont; semibold: PDFFont };
+export type Fonts = { regular: PDFFont; medium: PDFFont; semibold: PDFFont };
 type TextOpts = { font: PDFFont; size: number; color?: ReturnType<typeof rgb>; align?: "left" | "right" };
 
 // `top` es el borde superior del texto medido desde arriba de la hoja, como en el modelo.
-function text(page: PDFPage, value: string, x: number, top: number, opts: TextOpts) {
+export function text(page: PDFPage, value: string, x: number, top: number, opts: TextOpts) {
   const width = opts.align === "right" ? opts.font.widthOfTextAtSize(value, opts.size) : 0;
   page.drawText(value, {
     x: x - width,
@@ -63,11 +63,11 @@ function text(page: PDFPage, value: string, x: number, top: number, opts: TextOp
   });
 }
 
-function rule(page: PDFPage, top: number, x0: number, x1: number, thickness: number, color: ReturnType<typeof rgb>) {
+export function rule(page: PDFPage, top: number, x0: number, x1: number, thickness: number, color: ReturnType<typeof rgb>) {
   page.drawRectangle({ x: x0, y: LETTER.height - top - thickness, width: x1 - x0, height: thickness, color });
 }
 
-function wrap(value: string, font: PDFFont, size: number, maxWidth: number): string[] {
+export function wrap(value: string, font: PDFFont, size: number, maxWidth: number): string[] {
   const lines: string[] = [];
   for (const paragraph of value.split(/\r?\n/)) {
     let current = "";
@@ -180,17 +180,22 @@ function drawInvoicePage(doc: PDFDocument, data: InvoiceData, fonts: Fonts) {
   text(page, "Página 1 de 1", RIGHT, 746.7, { font: regular, size: 7.5, align: "right" });
 }
 
-// Una o varias facturas (una página cada una) en el mismo PDF.
-export async function buildInvoicePdf(invoices: InvoiceData[]): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
+// Tipografía Inter del modelo. La comparten los documentos con el formato de la factura (presupuestos).
+export async function embedInterFonts(doc: PDFDocument): Promise<Fonts> {
   doc.registerFontkit(fontkit);
-  doc.setTitle(invoices.length === 1 ? `Factura ${invoices[0].number}` : "Facturas");
-  doc.setAuthor(invoices[0]?.issuer.name ?? "Magon Software LLC");
-  const fonts: Fonts = {
+  return {
     regular: await doc.embedFont(Buffer.from(INTER_REGULAR_TTF_BASE64, "base64"), { subset: false }),
     medium: await doc.embedFont(Buffer.from(INTER_MEDIUM_TTF_BASE64, "base64"), { subset: false }),
     semibold: await doc.embedFont(Buffer.from(INTER_SEMIBOLD_TTF_BASE64, "base64"), { subset: false }),
   };
+}
+
+// Una o varias facturas (una página cada una) en el mismo PDF.
+export async function buildInvoicePdf(invoices: InvoiceData[]): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.setTitle(invoices.length === 1 ? `Factura ${invoices[0].number}` : "Facturas");
+  doc.setAuthor(invoices[0]?.issuer.name ?? "Magon Software LLC");
+  const fonts = await embedInterFonts(doc);
   for (const invoice of invoices) drawInvoicePage(doc, invoice, fonts);
   return doc.save();
 }

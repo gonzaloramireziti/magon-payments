@@ -106,6 +106,11 @@ export function parseQuoteRequest(raw: Record<string, unknown>): QuoteRequest {
 
 type Recipient = Pick<QuoteData, "recipient" | "meetingDate" | "monthlyDescription"> & { defaultTitle: string | null };
 
+// Contactos que se imprimen: nunca el correo del cliente.
+export function contactLines(...values: Array<string | null | undefined>): string[] {
+  return values.filter((v): v is string => !!v && !/^[^\s@]+@[^\s@]+$/.test(v.trim()));
+}
+
 function localDate(iso: string): string {
   return localDateParts(new Date(iso), subscription.timezone).today;
 }
@@ -134,7 +139,7 @@ async function prospectRecipient(prospectId: string, meetingId: string | null): 
   }
 
   return {
-    recipient: { name: data.name as string, lines: [data.phone, data.alt_contact].filter((v): v is string => !!v) },
+    recipient: { name: data.name as string, lines: contactLines(data.phone, data.alt_contact) },
     meetingDate,
     monthlyDescription: DEFAULT_SERVICE_DESCRIPTION,
     defaultTitle: (data.project_title as string | null) ?? null,
@@ -144,13 +149,13 @@ async function prospectRecipient(prospectId: string, meetingId: string | null): 
 async function clientRecipient(clientId: string): Promise<Recipient> {
   const { data, error } = await getSupabaseAdmin()
     .from("clients")
-    .select("name,email,phone,service_description")
+    .select("name,phone,service_description")
     .eq("id", clientId)
     .maybeSingle();
   if (error) throw error;
   if (!data) throw new QuoteError("CLIENT_NOT_FOUND", 404, "Cliente no encontrado");
   return {
-    recipient: { name: data.name as string, lines: [data.email, data.phone].filter((v): v is string => !!v) },
+    recipient: { name: data.name as string, lines: contactLines(data.phone) },
     meetingDate: null,
     monthlyDescription: (data.service_description as string | null)?.trim() || DEFAULT_SERVICE_DESCRIPTION,
     defaultTitle: null,

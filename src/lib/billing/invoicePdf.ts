@@ -15,7 +15,7 @@ export type InvoiceData = {
   currency: string;
   status: "pending" | "paid" | "overdue" | "canceled";
   paidAt: string | null;
-  billTo: { name: string; email: string | null };
+  billTo: { name: string }; // sin correo: no se imprime el email del cliente
   lines: InvoiceLine[];
   issuer: InvoiceIssuer;
 };
@@ -118,9 +118,7 @@ function drawInvoicePage(doc: PDFDocument, data: InvoiceData, fonts: Fonts) {
     text(page, line, MARGIN, 141.3 + i * 13.5, body);
   });
   text(page, "Facturar a", 250.8, 124.8, { font: semibold, size: 9 });
-  [data.billTo.name, data.billTo.email ?? ""].filter(Boolean).forEach((line, i) => {
-    text(page, line, 250.8, 141.3 + i * 13.5, body);
-  });
+  text(page, data.billTo.name, 250.8, 141.3, body);
 
   text(page, headline, MARGIN, 230.7, { font: semibold, size: 13.5 });
 

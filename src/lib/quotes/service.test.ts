@@ -20,7 +20,7 @@ function query(table: string) {
 
 vi.mock("@/lib/supabase/admin", () => ({ getSupabaseAdmin: () => ({ from: query }) }));
 
-const { buildQuote, parseQuoteRequest, QuoteError } = await import("./service");
+const { buildQuote, contactLines, parseQuoteRequest, QuoteError } = await import("./service");
 const { buildQuotePdf, quoteHeadline } = await import("./quotePdf");
 const { INVOICE_ISSUER } = await import("@/lib/billing/config");
 
@@ -92,11 +92,17 @@ describe("parseQuoteRequest", () => {
   });
 });
 
+describe("contactLines", () => {
+  it("no imprime correos, solo teléfono u otros contactos", () => {
+    expect(contactLines("+54 9 11 2345-6789", "hola@laespiga.com.ar", null, "@laespiga")).toEqual(["+54 9 11 2345-6789", "@laespiga"]);
+  });
+});
+
 describe("quoteHeadline", () => {
   it("muestra el mensual y, si hay, el desarrollo", () => {
-    expect(quoteHeadline({ currency: "USD", monthlyPrice: 700, developmentPrice: null })).toBe("USD700.00 por mes");
+    expect(quoteHeadline({ currency: "USD", monthlyPrice: 700, developmentPrice: null })).toBe("USD 700.00 por mes");
     expect(quoteHeadline({ currency: "ARS", monthlyPrice: 150000, developmentPrice: 2500000 })).toBe(
-      "ARS150,000.00 por mes · ARS2,500,000.00 de desarrollo"
+      "ARS 150,000.00 por mes · ARS 2,500,000.00 de desarrollo"
     );
   });
 });

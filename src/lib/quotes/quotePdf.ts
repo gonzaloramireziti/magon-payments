@@ -62,11 +62,16 @@ function oneLine(value: string): string {
 const CONTENT_BOTTOM = 715; // debajo empieza el pie
 const CONTINUED_TOP = 40; // primera línea de las páginas siguientes
 
-// "USD700.00 por mes · USD3,000.00 de desarrollo".
+// "ARS 410,000.00": como la factura, pero con la moneda separada del monto.
+export function quoteMoney(amount: number, currency: string): string {
+  return `${currency} ${invoiceMoney(amount, "")}`;
+}
+
+// "USD 700.00 por mes · USD 3,000.00 de desarrollo".
 export function quoteHeadline(data: Pick<QuoteData, "currency" | "monthlyPrice" | "developmentPrice">): string {
-  const monthly = `${invoiceMoney(data.monthlyPrice, data.currency)} por mes`;
+  const monthly = `${quoteMoney(data.monthlyPrice, data.currency)} por mes`;
   return data.developmentPrice !== null
-    ? `${monthly} · ${invoiceMoney(data.developmentPrice, data.currency)} de desarrollo`
+    ? `${monthly} · ${quoteMoney(data.developmentPrice, data.currency)} de desarrollo`
     : monthly;
 }
 
@@ -154,7 +159,7 @@ export async function buildQuotePdf(data: QuoteData): Promise<Uint8Array> {
     rows.push({ description: "Desarrollo", detail: "Pago único", amount: data.developmentPrice });
   }
   rows.push({ description: data.monthlyDescription, detail: "Abono mensual", amount: data.monthlyPrice });
-  const amounts = rows.map((r) => invoiceMoney(r.amount, data.currency));
+  const amounts = rows.map((r) => quoteMoney(r.amount, data.currency));
   const amountWidth = Math.max(regular.widthOfTextAtSize("Importe", 7.5), ...amounts.map((a) => regular.widthOfTextAtSize(a, 9)));
   const descWidth = Math.min(420, RIGHT - amountWidth - 30 - MARGIN);
 
@@ -180,9 +185,9 @@ export async function buildQuotePdf(data: QuoteData): Promise<Uint8Array> {
   // Resumen como los totales de la factura: no se suman, porque uno es único y el otro mensual.
   const totals: Array<[string, string, boolean]> = [];
   if (data.developmentPrice !== null) {
-    totals.push(["Desarrollo (pago único)", invoiceMoney(data.developmentPrice, data.currency), false]);
+    totals.push(["Desarrollo (pago único)", quoteMoney(data.developmentPrice, data.currency), false]);
   }
-  totals.push(["Total mensual", invoiceMoney(data.monthlyPrice, data.currency), true]);
+  totals.push(["Total mensual", quoteMoney(data.monthlyPrice, data.currency), true]);
   top += 11.8;
   ensure(totals.length * 14.2);
   for (const [label, value, strong] of totals) {

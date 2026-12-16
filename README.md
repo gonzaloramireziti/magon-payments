@@ -384,9 +384,9 @@ import { MagonReceipts } from "magon-pay-react";
 />
 ```
 
-El PDF (blanco y negro) lo genera el backend en `GET /api/receipts?key=...&invoiceId=...`, con el
-desglose del servicio de software (hosting, base de datos, dominio, mantenimiento funcional, soporte).
-Los textos del comprobante se editan en `src/lib/receipts/config.ts`.
+El PDF lo genera el backend en `GET /api/receipts?key=...&invoiceId=...` (o `&period=YYYY-MM`): es la
+misma factura mensual del panel (ver abajo), que al estar paga muestra la fecha de pago y el importe
+adeudado en cero. Solo se entrega si la factura está paga (si no, 409 `INVOICE_NOT_PAID`).
 
 ### Factura mensual (PDF)
 

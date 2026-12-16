@@ -14,12 +14,11 @@ type ClientRecord = {
   id: string;
   client_key: string;
   name: string;
-  email: string | null;
   service_type: string | null;
   service_description: string | null;
 };
 
-const CLIENT_COLUMNS = "id,client_key,name,email,service_type,service_description";
+const CLIENT_COLUMNS = "id,client_key,name,service_type,service_description";
 
 // Prefijo fijo por cliente (8 caracteres, base 36) derivado de su id: no hace falta guardarlo.
 export function invoicePrefix(clientId: string): string {
@@ -63,7 +62,7 @@ async function invoiceData(client: ClientRecord, row: InvoiceRecord): Promise<In
     currency,
     status: row.status,
     paidAt: row.paid_at ? localDateParts(new Date(row.paid_at), subscription.timezone).today : null,
-    billTo: { name: client.name, email: client.email },
+    billTo: { name: client.name },
     lines: [
       {
         description: client.service_description?.trim() || DEFAULT_SERVICE_DESCRIPTION,

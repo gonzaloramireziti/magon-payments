@@ -250,8 +250,7 @@ export function QuotesSection({ clients }: { clients: ClientOption[] }) {
               allowDeselect={false}
             />
             <NumberInput
-              label="Precio de desarrollo (opcional)"
-              description="Pago único"
+              label="Desarrollo (opcional, pago único)"
               min={0}
               decimalScale={2}
               thousandSeparator="."
@@ -262,7 +261,6 @@ export function QuotesSection({ clients }: { clients: ClientOption[] }) {
             />
             <NumberInput
               label="Precio mensual"
-              description="Abono por mes"
               required
               min={0}
               decimalScale={2}

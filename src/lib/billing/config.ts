@@ -12,7 +12,7 @@ export const NOTICE_DETAIL = "Servidor, base de datos, copias de seguridad y man
 // Emisor de la factura mensual (formato Magon Software LLC).
 export const INVOICE_ISSUER = {
   name: "Magon Software LLC",
-  addressLines: ["30 N Gould St", "Ste N", "Sheridan, Wyoming 82801", "Estados Unidos"],
+  addressLines: ["Gutierrez 882", "9 de Julio, Buenos Aires 6500", "Argentina"],
   phone: "+54 9 2317 57-2350",
 };
 

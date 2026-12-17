@@ -124,17 +124,20 @@ export async function buildQuotePdf(data: QuoteData): Promise<Uint8Array> {
     .slice(0, 6)
     .forEach((line, i) => text(page, line, 250.8, 141.3 + i * 13.5, body));
 
-  text(page, headline, MARGIN, 230.7, { font: semibold, size: 13.5 });
-  top = 252;
+  // Sin precio arriba: los montos van en la tabla y en el resumen. El título, si hay, ocupa el
+  // lugar del titular de la factura con su misma tipografía.
+  top = 230.7;
   if (data.title) {
-    for (const piece of wrap(data.title, regular, 9, RIGHT - MARGIN)) {
-      text(page, piece, MARGIN, top, { font: regular, size: 9, color: MUTED });
-      top += 13.5;
+    for (const piece of wrap(data.title, semibold, 13.5, RIGHT - MARGIN)) {
+      text(page, piece, MARGIN, top, { font: semibold, size: 13.5 });
+      top += 18;
     }
+    top += 24.5;
+  } else {
+    top = 240;
   }
 
   // Puntos a considerar.
-  top = Math.max(top + 8, 273.2);
   ensure(15 + 18);
   text(page, "Puntos a considerar", MARGIN, top, { font: regular, size: 7.5 });
   rule(page, top + 14.8, MARGIN, RIGHT, 0.7, BLACK);

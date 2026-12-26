@@ -82,5 +82,5 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/api/:path*", "/admin/:path*", "/admin", "/pago/:path*", "/mock-checkout/:path*"],
+  matcher: ["/", "/api/:path*", "/admin/:path*", "/admin", "/pago/:path*", "/mock-checkout/:path*", "/privacidad"],
 };

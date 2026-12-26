@@ -23,6 +23,7 @@ import {
 } from "@mantine/core";
 import { IconBrandInstagram, IconPlus, IconSparkles, IconTrash } from "@tabler/icons-react";
 import { fullCaption, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, type Idea, type IdeaContent, type IdeaStatus, type Scene } from "@/lib/marketing/rules";
+import type { MarketingSetup } from "@/lib/marketing/media";
 import { api, notifyError, notifyOk } from "../lib/api";
 
 const ENDPOINT = "/api/admin/marketing";
@@ -45,7 +46,7 @@ function words(scenes: Scene[]): number {
 /** Ideas de videos cortos: se generan con Claude, se producen con la skill crear-video y se aprueban acá. */
 export function MarketingSection() {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
-  const [instagram, setInstagram] = useState(true);
+  const [setup, setSetup] = useState<MarketingSetup | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState("ideas");
   const [topic, setTopic] = useState("");
@@ -57,9 +58,9 @@ export function MarketingSection() {
 
   const load = useCallback(async () => {
     try {
-      const data = await api<{ ideas: Idea[]; instagram: boolean }>(ENDPOINT);
+      const data = await api<{ ideas: Idea[]; setup: MarketingSetup }>(ENDPOINT);
       setIdeas(data.ideas);
-      setInstagram(data.instagram);
+      setSetup(data.setup);
       setError(null);
     } catch (err) {
       setIdeas([]);
@@ -140,6 +141,13 @@ export function MarketingSection() {
       }
     });
 
+  const missing = setup
+    ? [
+        !setup.footage && "PIXABAY_API_KEY, para buscar las tomas de los videos.",
+        !setup.voice && "ELEVENLABS_API_KEY y ELEVENLABS_VOICE_ID, para la voz. Sin esto salen solo con subtítulos.",
+        !setup.instagram && "INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN, para publicar.",
+      ].filter((item): item is string => Boolean(item))
+    : [];
   const current = TABS.find((t) => t.value === tab)!;
   const visible = (ideas ?? []).filter((i) => current.statuses.includes(i.status));
   const total = (statuses: IdeaStatus[]) => (ideas ?? []).filter((i) => statuses.includes(i.status)).length;
@@ -159,6 +167,15 @@ export function MarketingSection() {
       </Group>
 
       {error && <Alert color="yellow">{error}</Alert>}
+      {missing.length > 0 && (
+        <Alert color="yellow" title="Falta configurar en el servidor">
+          {missing.map((item) => (
+            <Text key={item} size="sm">
+              {item}
+            </Text>
+          ))}
+        </Alert>
+      )}
 
       <Paper p="md">
         <form
@@ -199,11 +216,6 @@ export function MarketingSection() {
       {tab === "producir" && visible.length > 0 && (
         <Alert color="gray">
           Para armar los videos, abrí Claude Code en el proyecto magon-payments y escribí <b>/crear-video</b>. Cuando termina, el video aparece en «Listos».
-        </Alert>
-      )}
-      {tab === "listos" && !instagram && (
-        <Alert color="yellow">
-          Falta conectar Instagram para publicar desde acá: cargá INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN en el servidor.
         </Alert>
       )}
 
@@ -280,7 +292,7 @@ export function MarketingSection() {
               )}
               {idea.status === "ready" && (
                 <>
-                  <Button size="xs" leftSection={<IconBrandInstagram size={14} />} disabled={!instagram || busy === idea.id} onClick={() => setApproving(idea)}>
+                  <Button size="xs" leftSection={<IconBrandInstagram size={14} />} disabled={!setup?.instagram || busy === idea.id} onClick={() => setApproving(idea)}>
                     Aprobar y publicar
                   </Button>
                   <Button size="xs" variant="default" disabled={busy === idea.id} onClick={() => void move(idea, "selected")}>

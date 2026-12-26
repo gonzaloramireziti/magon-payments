@@ -1,10 +1,12 @@
 // Comandos de la skill crear-video. Uso: node video.mjs <comando> <id> [opciones]
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { estimateTimes, groupWords, splitWords, timeGroups } from "./captions.mjs";
+import { pickClip } from "./stock.mjs";
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = path.resolve(SKILL, "../../..");
@@ -74,20 +76,15 @@ async function contactSheet(shots, output) {
 
 // ---------------------------------------------------------------- tomas
 
-async function searchClip(query, used) {
-  const url = new URL("https://api.pexels.com/v1/videos/search");
-  url.search = new URLSearchParams({ query, orientation: "portrait", size: "medium", per_page: "30" }).toString();
-  const response = await fetch(url, { headers: { authorization: env("PEXELS_API_KEY") } });
-  if (!response.ok) throw new Error(`Pexels respondió ${response.status}`);
-  const { videos } = await response.json();
-  for (const video of videos ?? []) {
-    if (used.has(video.id) || video.duration < 4) continue;
-    const file = video.video_files
-      .filter((f) => f.file_type === "video/mp4" && f.height > f.width && f.height >= 1280 && f.height <= 2200)
-      .sort((a, b) => Math.abs(a.height - 1920) - Math.abs(b.height - 1920))[0];
-    if (file) return { id: video.id, link: file.link, author: video.user?.name ?? "", page: video.url, query };
-  }
-  return null;
+/** Busca tomas a través del panel. Pixabay pide guardar 24 horas cada respuesta en vez de repetirla. */
+async function search(query) {
+  const dir = path.join(ROOT, "videos", "busquedas");
+  const file = path.join(dir, `${createHash("sha1").update(query).digest("hex")}.json`);
+  if (existsSync(file) && Date.now() - statSync(file).mtimeMs < 24 * 60 * 60 * 1000) return readJson(file);
+  const { videos } = await panel("POST", { body: { action: "footage", query } });
+  mkdirSync(dir, { recursive: true });
+  writeJson(file, videos);
+  return videos;
 }
 
 async function footage() {
@@ -109,7 +106,7 @@ async function footage() {
     const file = path.join(clips, `${n}.mp4`);
     if (only !== null ? n !== only : existsSync(file)) continue;
     const query = options.buscar ?? scene.footage;
-    const found = query ? await searchClip(query, used) : null;
+    const found = query ? pickClip(await search(query), used) : null;
     if (!found) {
       missing.push(`${n} («${query}»)`);
       continue;
@@ -118,9 +115,9 @@ async function footage() {
     if (!response.ok) throw new Error(`No se pudo bajar la toma ${n}: ${response.status}`);
     writeFileSync(file, Buffer.from(await response.arrayBuffer()));
     used.add(found.id);
-    list.scenes[n] = { id: found.id, author: found.author, page: found.page, query: found.query };
+    list.scenes[n] = { id: found.id, author: found.author, page: found.page, query };
     writeJson(listFile, { scenes: list.scenes, used: [...used] });
-    console.log(`Escena ${n}: ${found.query} — ${found.author}`);
+    console.log(`Escena ${n}: ${query} — ${found.author}${found.vertical ? "" : " (horizontal, se recorta al centro)"}`);
   }
   if (missing.length) throw new Error(`Sin resultados para la escena ${missing.join(", ")}. Probá con --escena y --buscar.`);
   await contactSheet(idea.scenes.map((_, i) => ({ file: path.join(clips, `${i + 1}.mp4`), at: 1 })), path.join(dir, "hoja.jpg"));
@@ -129,30 +126,21 @@ async function footage() {
 
 // ---------------------------------------------------------------- voz
 
-async function voice(scenes, index, file) {
+async function voice(scenes, index, file, voiceId) {
   const { text } = scenes[index];
   const cache = `${file}.json`;
   if (existsSync(file) && existsSync(cache)) {
     const saved = readJson(cache);
-    if (saved.text === text && saved.voice === process.env.ELEVENLABS_VOICE_ID) return saved;
+    if (saved.text === text && saved.voice === voiceId) return saved;
   }
-  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(env("ELEVENLABS_VOICE_ID"))}/with-timestamps`, {
-    method: "POST",
-    headers: { "xi-api-key": env("ELEVENLABS_API_KEY"), "content-type": "application/json" },
-    // El texto vecino mantiene la entonación entre escenas.
-    body: JSON.stringify({ text, model_id: "eleven_multilingual_v2", previous_text: scenes[index - 1]?.text, next_text: scenes[index + 1]?.text }),
-  });
-  if (!response.ok) throw new Error(`ElevenLabs respondió ${response.status}: ${(await response.text()).slice(0, 300)}`);
-  const data = await response.json();
-  const alignment = data.alignment;
-  if (!alignment?.characters?.length) throw new Error("ElevenLabs no devolvió los tiempos de la voz");
-  writeFileSync(file, Buffer.from(data.audio_base64, "base64"));
+  const { speech } = await panel("POST", { body: { action: "voice", text, previous: scenes[index - 1]?.text, next: scenes[index + 1]?.text } });
+  writeFileSync(file, Buffer.from(speech.audio, "base64"));
   // Los tiempos vienen por carácter; se pasan a posiciones del texto (un emoji ocupa dos).
   const starts = [];
-  alignment.characters.forEach((c, i) => {
-    for (let k = 0; k < c.length; k++) starts.push(alignment.character_start_times_seconds[i]);
+  speech.characters.forEach((c, i) => {
+    for (let k = 0; k < c.length; k++) starts.push(speech.starts[i]);
   });
-  const result = { text, voice: process.env.ELEVENLABS_VOICE_ID, starts, end: alignment.character_end_times_seconds.at(-1) };
+  const result = { text, voice: speech.voice, starts, end: speech.end };
   writeJson(cache, result);
   return result;
 }
@@ -174,8 +162,9 @@ async function render() {
   const at = (name) => path.join(work, name);
   const missing = idea.scenes.map((_, i) => i + 1).filter((n) => !existsSync(path.join(dir, "clips", `${n}.mp4`)));
   if (missing.length) throw new Error(`Falta la toma de la escena ${missing.join(", ")}`);
-  const withVoice = Boolean(process.env.ELEVENLABS_API_KEY?.trim());
-  if (!withVoice) console.log("Sin ELEVENLABS_API_KEY: el video sale sin voz.");
+  const { setup } = await panel("GET", { query: "?status=selected" });
+  const withVoice = Boolean(setup.voice);
+  if (!withVoice) console.log("El panel no tiene la voz configurada (ELEVENLABS_API_KEY y ELEVENLABS_VOICE_ID): el video sale sin voz.");
 
   writeFileSync(at("degrade.png"), draw.gradient());
   writeFileSync(at("cierre.png"), await draw.endCard(ROOT));
@@ -186,7 +175,7 @@ async function render() {
   for (const [index, scene] of idea.scenes.entries()) {
     const n = index + 1;
     const audio = at(`voz-${n}.mp3`);
-    const timing = withVoice ? await voice(idea.scenes, index, audio) : estimateTimes(scene.text);
+    const timing = withVoice ? await voice(idea.scenes, index, audio, setup.voice) : estimateTimes(scene.text);
     // Cuadros enteros: así las escenas no se corren respecto de la voz.
     const frames = Math.ceil((timing.end + GAP) * FPS);
     const seconds = frames / FPS;
@@ -250,7 +239,7 @@ function creditsOf(dir, scenes) {
   if (!existsSync(file)) return "";
   const list = readJson(file).scenes;
   const authors = [...new Set(scenes.map((_, i) => list[i + 1]?.author).filter(Boolean))];
-  return authors.length ? `Tomas: ${authors.join(", ")} (Pexels)` : "";
+  return authors.length ? `Tomas: ${authors.join(", ")} (Pixabay)` : "";
 }
 
 const content = ({ title, scenes, caption, hashtags, facts }) => ({ title, scenes, caption, hashtags, facts });

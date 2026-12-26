@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { expect, test } from "vitest";
+import { createCanvas } from "@napi-rs/canvas";
+import { expect, test, vi } from "vitest";
 import { estimateTimes, expandStarts, groupWords, splitWords, timeGroups } from "./captions";
-import { pickClip, shorterQueries } from "./stock";
+import { pickClips } from "./pick";
+import { rankClips, shorterQueries } from "./stock";
 
 const text = "En 1974, un cajero de Ohio pasó un paquete de chicles por el primer escáner.";
 
@@ -31,23 +33,57 @@ test("un emoji ocupa dos posiciones del texto", () => {
 });
 
 const file = (width: number, height: number) => ({ url: `https://cdn/${width}x${height}.mp4`, width, height });
-const video = (id: number, files: ReturnType<typeof file>[], duration = 10) => ({ id, duration, author: `autor${id}`, page: "", files });
-const wide = video(1, [file(3840, 2160), file(1920, 1080), file(1280, 720)]);
-const tall = video(2, [file(2160, 3840), file(1080, 1920), file(720, 1280)]);
+const WIDE = [file(3840, 2160), file(1920, 1080), file(1280, 720)];
+const TALL = [file(2160, 3840), file(1080, 1920), file(720, 1280)];
+const video = (id: number, tags: string, files = WIDE, duration = 10) => ({ id, duration, author: `autor${id}`, tags, thumbnail: "", files });
+const ids = (list: Array<{ id: number } | null>) => list.map((c) => c?.id);
 
-test("prefiere una toma vertical y el archivo más chico que alcance", () => {
-  expect(pickClip([wide, tall], new Set())?.url).toBe("https://cdn/1080x1920.mp4");
-  expect(pickClip([wide, tall], new Set([2]))?.url).toBe("https://cdn/1920x1080.mp4");
+test("una toma relacionada le gana a una vertical que no lo es", () => {
+  const videos = [video(1, "lantern, snow, vintage", TALL), video(2, "cash register, shop"), video(3, "monkey, zoo", TALL)];
+  expect(ids(rankClips(videos, "vintage cash register"))).toEqual([2, 1, 3]);
 });
 
-test("descarta las usadas, las cortas y las de baja resolución", () => {
-  expect(pickClip([wide, video(3, [file(1280, 720)]), video(4, tall.files, 3)], new Set([1]))).toBeNull();
+test("a igual relación prefiere la vertical y el archivo más chico que alcance", () => {
+  const [first] = rankClips([video(1, "gears"), video(2, "gear", TALL)], "gears");
+  expect(first).toMatchObject({ id: 2, url: "https://cdn/1080x1920.mp4" });
 });
 
-test("al rehacer cambia de toma si hay otra", () => {
-  const other = video(5, tall.files);
-  expect(pickClip([tall, other], new Set(), 1)?.id).toBe(5);
-  expect(pickClip([tall], new Set(), 1)?.id).toBe(2);
+test("descarta las cortas y las de baja resolución", () => {
+  expect(rankClips([video(1, "gear", [file(1280, 720)]), video(2, "gear", TALL, 3)], "gear")).toEqual([]);
+});
+
+const scene = (text: string, footage: string) => ({ text, footage, highlight: "", cardTitle: "", cardSubtitle: "" });
+
+test("sin Claude no repite tomas entre escenas y avisa cuál quedó sin ninguna", async () => {
+  const search = async (q: string) => (q === "nada" ? [] : [video(1, "coins"), video(2, "coins, bank")]);
+  const picked = await pickClips([scene("a", "coins"), scene("b", "coins"), scene("c", "nada")], { search, apiKey: null, remake: false });
+  expect(ids(picked)).toEqual([1, 2, undefined]);
+});
+
+test("Claude elige mirando y, si nada sirve, se busca de nuevo", async () => {
+  const thumb = createCanvas(64, 36).toBuffer("image/png");
+  const answers = [
+    [{ scene: 1, option: 2, query: "" }, { scene: 2, option: 0, query: "counting money" }],
+    [{ scene: 2, option: 1, query: "" }],
+  ];
+  let images = 0;
+  vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+    if (!String(url).includes("anthropic")) return new Response(new Uint8Array(thumb));
+    images += String(init?.body).split('"type":"image"').length - 1;
+    const text = JSON.stringify({ scenes: answers.shift() });
+    return Response.json({ id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text }], stop_reason: "end_turn", usage: {} });
+  });
+  const withThumb = (v: ReturnType<typeof video>) => ({ ...v, thumbnail: "https://cdn/t.png" });
+  const searched: string[] = [];
+  const search = async (q: string) => {
+    searched.push(q);
+    return q === "counting money" ? [withThumb(video(9, "money"))] : [withThumb(video(1, q)), withThumb(video(2, q))];
+  };
+  const picked = await pickClips([scene("a", "register"), scene("b", "sales")], { search, apiKey: "k", remake: false });
+  vi.unstubAllGlobals();
+  expect(ids(picked)).toEqual([2, 9]);
+  expect(searched).toContain("counting money");
+  expect(images).toBe(3);
 });
 
 test("acorta la búsqueda sacando adjetivos", () => {

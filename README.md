@@ -59,6 +59,12 @@ npm run dev                  # http://localhost:3000
 > agrega `admin_users.role` (los usuarios que ya existían quedan como administradores) y la tabla
 > `time_entries`. Sin esta migración todos siguen siendo admin y la sección Horas avisa que falta.
 
+> Para la sección Marketing (videos cortos para Instagram), ejecutá `supabase/migrations/022_marketing.sql`:
+> crea `marketing_ideas` y el bucket público `marketing-videos`. Las ideas se generan en el panel con la API key
+> de Anthropic de cada usuario; los videos se arman con la skill `/crear-video` de Claude Code (claves en
+> `.claude/skills/crear-video/.env`) y se aprueban en Marketing → Listos. Para publicar desde ahí hacen falta
+> `INSTAGRAM_USER_ID` e `INSTAGRAM_ACCESS_TOKEN` en el servidor (ver `.env.example`).
+
 > Para la conversación con el cliente en los tickets, ejecutá `supabase/migrations/013_client_conversation.sql`:
 > agrega el estado «Esperando al cliente» y los mensajes que ve y responde el cliente desde «Mis reportes».
 

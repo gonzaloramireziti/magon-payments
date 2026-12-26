@@ -75,6 +75,13 @@ export const prospectFinder = {
   demoBaseUrl: (process.env.PROSPECT_DEMO_BASE_URL ?? "").trim() || appUrl,
 };
 
+// Marketing: cuenta profesional de Instagram donde se publican los reels aprobados.
+export const instagram = {
+  userId: process.env.INSTAGRAM_USER_ID ?? "",
+  accessToken: process.env.INSTAGRAM_ACCESS_TOKEN ?? "",
+  graphUrl: process.env.INSTAGRAM_GRAPH_URL ?? "https://graph.facebook.com/v27.0",
+};
+
 // Clave de la bóveda de credenciales (32 bytes en base64). Nunca va al repo ni al navegador.
 export const vaultKeyRaw = process.env.VAULT_KEY ?? "";
 

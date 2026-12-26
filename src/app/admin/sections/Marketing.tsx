@@ -1,0 +1,465 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActionIcon,
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Group,
+  Loader,
+  Modal,
+  Paper,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Stack,
+  TagsInput,
+  Text,
+  Textarea,
+  TextInput,
+  Title,
+} from "@mantine/core";
+import { IconBrandInstagram, IconPlus, IconSparkles, IconTrash } from "@tabler/icons-react";
+import { fullCaption, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, type Idea, type IdeaContent, type IdeaStatus, type Scene } from "@/lib/marketing/rules";
+import { api, notifyError, notifyOk } from "../lib/api";
+
+const ENDPOINT = "/api/admin/marketing";
+
+const TABS: Array<{ value: string; label: string; statuses: IdeaStatus[]; empty: string }> = [
+  { value: "ideas", label: "Ideas", statuses: ["idea"], empty: "No hay ideas nuevas. Generá algunas o escribí una." },
+  { value: "producir", label: "Para producir", statuses: ["selected"], empty: "Elegí una idea para que pase a esta lista." },
+  { value: "listos", label: "Listos", statuses: ["ready", "publishing"], empty: "Los videos terminados aparecen acá para que los apruebes." },
+  { value: "publicados", label: "Publicados", statuses: ["published"], empty: "Todavía no publicaste ningún video." },
+  { value: "descartados", label: "Descartados", statuses: ["discarded"], empty: "No hay ideas descartadas." },
+];
+
+const EMPTY_SCENE: Scene = { text: "", highlight: "", cardTitle: "", cardSubtitle: "", footage: "" };
+const EMPTY_IDEA: IdeaContent = { title: "", scenes: [EMPTY_SCENE], caption: "", hashtags: [], facts: [] };
+
+function words(scenes: Scene[]): number {
+  return scenes.reduce((n, s) => n + s.text.split(/\s+/).filter(Boolean).length, 0);
+}
+
+/** Ideas de videos cortos: se generan con Claude, se producen con la skill crear-video y se aprueban acá. */
+export function MarketingSection() {
+  const [ideas, setIdeas] = useState<Idea[] | null>(null);
+  const [instagram, setInstagram] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState("ideas");
+  const [topic, setTopic] = useState("");
+  const [count, setCount] = useState("3");
+  const [generating, setGenerating] = useState(false);
+  const [editing, setEditing] = useState<{ id: string | null; content: IdeaContent } | null>(null);
+  const [approving, setApproving] = useState<Idea | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const data = await api<{ ideas: Idea[]; instagram: boolean }>(ENDPOINT);
+      setIdeas(data.ideas);
+      setInstagram(data.instagram);
+      setError(null);
+    } catch (err) {
+      setIdeas([]);
+      setError((err as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const replace = useCallback((idea: Idea) => setIdeas((all) => (all ?? []).map((i) => (i.id === idea.id ? idea : i))), []);
+
+  // Instagram procesa el video durante unos minutos: se consulta hasta que queda publicado.
+  const publishing = (ideas ?? []).filter((i) => i.status === "publishing").map((i) => i.id).join(",");
+  useEffect(() => {
+    if (!publishing) return;
+    const check = async () => {
+      for (const id of publishing.split(",")) {
+        try {
+          const { idea } = await api<{ idea: Idea }>(ENDPOINT, { method: "POST", json: { action: "advance", id } });
+          replace(idea);
+          if (idea.status === "published") notifyOk(`Se publicó «${idea.title}»`);
+        } catch {
+          /* se reintenta en el próximo ciclo */
+        }
+      }
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), 20_000);
+    return () => window.clearInterval(timer);
+  }, [publishing, replace]);
+
+  async function run(id: string, action: () => Promise<void>) {
+    setBusy(id);
+    try {
+      await action();
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function generate() {
+    setGenerating(true);
+    try {
+      const data = await api<{ ideas: Idea[] }>(ENDPOINT, { method: "POST", json: { action: "generate", topic, count: Number(count) } });
+      setIdeas((all) => [...data.ideas, ...(all ?? [])]);
+      setTab("ideas");
+      setTopic("");
+    } catch (err) {
+      notifyError(err);
+    } finally {
+      setGenerating(false);
+    }
+  }
+
+  const move = (idea: Idea, status: IdeaStatus) =>
+    run(idea.id, async () => replace((await api<{ idea: Idea }>(ENDPOINT, { method: "PATCH", json: { id: idea.id, status } })).idea));
+
+  const remove = (idea: Idea) => {
+    if (!window.confirm(`¿Borrar «${idea.title}»? No se puede deshacer.`)) return;
+    void run(idea.id, async () => {
+      await api(`${ENDPOINT}?id=${idea.id}`, { method: "DELETE" });
+      setIdeas((all) => (all ?? []).filter((i) => i.id !== idea.id));
+    });
+  };
+
+  const publish = (idea: Idea) =>
+    run(idea.id, async () => {
+      try {
+        replace((await api<{ idea: Idea }>(ENDPOINT, { method: "POST", json: { action: "publish", id: idea.id } })).idea);
+        setApproving(null);
+      } catch (err) {
+        void load();
+        throw err;
+      }
+    });
+
+  const current = TABS.find((t) => t.value === tab)!;
+  const visible = (ideas ?? []).filter((i) => current.statuses.includes(i.status));
+  const total = (statuses: IdeaStatus[]) => (ideas ?? []).filter((i) => statuses.includes(i.status)).length;
+
+  return (
+    <Stack gap="md">
+      <Group justify="space-between" align="flex-end">
+        <div>
+          <Title order={1}>Marketing</Title>
+          <Text size="sm" c="dimmed">
+            Videos cortos para el Instagram de Magon, de la idea a la publicación.
+          </Text>
+        </div>
+        <Button variant="default" leftSection={<IconPlus size={16} />} onClick={() => setEditing({ id: null, content: EMPTY_IDEA })}>
+          Escribir una idea
+        </Button>
+      </Group>
+
+      {error && <Alert color="yellow">{error}</Alert>}
+
+      <Paper p="md">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void generate();
+          }}
+        >
+          <Group align="flex-end" gap="sm">
+            <TextInput
+              label="Tema"
+              placeholder="Opcional: inventos que cambiaron los comercios, errores famosos de software…"
+              value={topic}
+              maxLength={500}
+              onChange={(e) => setTopic(e.currentTarget.value)}
+              style={{ flex: "1 1 280px" }}
+            />
+            <Select label="Cantidad" data={["1", "2", "3", "4", "5"]} value={count} onChange={(v) => setCount(v ?? "3")} allowDeselect={false} w={90} />
+            <Button type="submit" loading={generating} leftSection={<IconSparkles size={16} />}>
+              Generar ideas
+            </Button>
+          </Group>
+        </form>
+        {generating && (
+          <Text size="xs" c="dimmed" mt="xs">
+            Claude está escribiendo los guiones. Puede tardar hasta un minuto.
+          </Text>
+        )}
+      </Paper>
+
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        style={{ alignSelf: "flex-start", maxWidth: "100%", overflowX: "auto" }}
+        data={TABS.map((t) => ({ value: t.value, label: total(t.statuses) ? `${t.label} (${total(t.statuses)})` : t.label }))}
+      />
+
+      {tab === "producir" && visible.length > 0 && (
+        <Alert color="gray">
+          Para armar los videos, abrí Claude Code en el proyecto magon-payments y escribí <b>/crear-video</b>. Cuando termina, el video aparece en «Listos».
+        </Alert>
+      )}
+      {tab === "listos" && !instagram && (
+        <Alert color="yellow">
+          Falta conectar Instagram para publicar desde acá: cargá INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN en el servidor.
+        </Alert>
+      )}
+
+      {ideas === null && <Loader size="sm" />}
+      {ideas !== null && !error && visible.length === 0 && (
+        <Text size="sm" c="dimmed">
+          {current.empty}
+        </Text>
+      )}
+
+      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
+        {visible.map((idea) => (
+          <Paper key={idea.id} p="md">
+            <Group justify="space-between" wrap="nowrap" align="flex-start" mb="xs">
+              <Text fw={600}>{idea.title}</Text>
+              {idea.status === "publishing" ? (
+                <Badge color="yellow" style={{ flexShrink: 0 }}>
+                  Publicando
+                </Badge>
+              ) : (
+                <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
+                  {words(idea.scenes)} palabras
+                </Text>
+              )}
+            </Group>
+
+            <Group align="flex-start" wrap="nowrap" gap="md">
+              {idea.videoUrl && (
+                <video
+                  src={idea.videoUrl}
+                  controls
+                  preload="metadata"
+                  style={{ width: 170, aspectRatio: "9 / 16", borderRadius: 8, background: "#000", flexShrink: 0 }}
+                />
+              )}
+              <Stack gap={4} style={{ minWidth: 0 }}>
+                {idea.scenes.map((scene, index) => (
+                  <Text key={index} size="sm">
+                    {scene.text}
+                  </Text>
+                ))}
+              </Stack>
+            </Group>
+
+            {idea.facts.length > 0 && (idea.status === "idea" || idea.status === "selected") && (
+              <>
+                <Text size="xs" fw={600} mt="sm">
+                  Datos para comprobar
+                </Text>
+                {idea.facts.map((fact, index) => (
+                  <Text key={index} size="xs" c="dimmed">
+                    {fact}
+                  </Text>
+                ))}
+              </>
+            )}
+
+            {idea.lastError && (
+              <Alert color="red" mt="sm" py="xs">
+                {idea.lastError}
+              </Alert>
+            )}
+
+            <Group gap="xs" mt="md">
+              {idea.status === "idea" && (
+                <Button size="xs" loading={busy === idea.id} onClick={() => void move(idea, "selected")}>
+                  Producir
+                </Button>
+              )}
+              {idea.status === "selected" && (
+                <Button size="xs" variant="default" disabled={busy === idea.id} onClick={() => void move(idea, "idea")}>
+                  Volver a ideas
+                </Button>
+              )}
+              {idea.status === "ready" && (
+                <>
+                  <Button size="xs" leftSection={<IconBrandInstagram size={14} />} disabled={!instagram || busy === idea.id} onClick={() => setApproving(idea)}>
+                    Aprobar y publicar
+                  </Button>
+                  <Button size="xs" variant="default" disabled={busy === idea.id} onClick={() => void move(idea, "selected")}>
+                    Rehacer
+                  </Button>
+                </>
+              )}
+              {idea.status === "discarded" && (
+                <Button size="xs" variant="default" disabled={busy === idea.id} onClick={() => void move(idea, "idea")}>
+                  Recuperar
+                </Button>
+              )}
+              {idea.permalink && (
+                <Anchor size="sm" href={idea.permalink} target="_blank" rel="noreferrer">
+                  Ver en Instagram
+                </Anchor>
+              )}
+              {(idea.status === "idea" || idea.status === "selected" || idea.status === "ready") && (
+                <>
+                  <Button size="xs" variant="subtle" onClick={() => setEditing({ id: idea.id, content: idea })}>
+                    Editar
+                  </Button>
+                  <Button size="xs" variant="subtle" color="gray" disabled={busy === idea.id} onClick={() => void move(idea, "discarded")}>
+                    Descartar
+                  </Button>
+                </>
+              )}
+              {idea.status === "discarded" && (
+                <ActionIcon variant="subtle" color="gray" disabled={busy === idea.id} onClick={() => remove(idea)} aria-label="Borrar idea">
+                  <IconTrash size={16} />
+                </ActionIcon>
+              )}
+            </Group>
+          </Paper>
+        ))}
+      </SimpleGrid>
+
+      {editing && (
+        <IdeaEditor
+          key={editing.id ?? "nueva"}
+          id={editing.id}
+          initial={editing.content}
+          onClose={() => setEditing(null)}
+          onSaved={(idea) => {
+            if (editing.id) replace(idea);
+            else {
+              setIdeas((all) => [idea, ...(all ?? [])]);
+              setTab("ideas");
+            }
+            setEditing(null);
+          }}
+        />
+      )}
+
+      <Modal opened={approving !== null} onClose={() => setApproving(null)} title="Publicar en Instagram">
+        {approving && (
+          <Stack gap="sm">
+            <Text size="sm">«{approving.title}» se publica como reel con este texto:</Text>
+            <Paper p="sm" mah={280} style={{ overflowY: "auto" }}>
+              <Text size="sm" style={{ whiteSpace: "pre-wrap" }}>
+                {fullCaption(approving)}
+              </Text>
+            </Paper>
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => setApproving(null)}>
+                Cancelar
+              </Button>
+              <Button loading={busy === approving.id} onClick={() => void publish(approving)}>
+                Publicar
+              </Button>
+            </Group>
+          </Stack>
+        )}
+      </Modal>
+    </Stack>
+  );
+}
+
+function IdeaEditor({
+  id,
+  initial,
+  onClose,
+  onSaved,
+}: {
+  id: string | null;
+  initial: IdeaContent;
+  onClose: () => void;
+  onSaved: (idea: Idea) => void;
+}) {
+  const [form, setForm] = useState<IdeaContent>({
+    title: initial.title,
+    scenes: initial.scenes,
+    caption: initial.caption,
+    hashtags: initial.hashtags,
+    facts: initial.facts,
+  });
+  const [saving, setSaving] = useState(false);
+  const setScene = (index: number, changes: Partial<Scene>) =>
+    setForm((f) => ({ ...f, scenes: f.scenes.map((s, i) => (i === index ? { ...s, ...changes } : s)) }));
+  const length = fullCaption(form).length;
+
+  async function save() {
+    setSaving(true);
+    try {
+      const { idea } = id
+        ? await api<{ idea: Idea }>(ENDPOINT, { method: "PATCH", json: { id, ...form } })
+        : await api<{ idea: Idea }>(ENDPOINT, { method: "POST", json: { action: "create", ...form } });
+      onSaved(idea);
+    } catch (err) {
+      notifyError(err);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal opened onClose={onClose} size="xl" title={id ? "Editar idea" : "Nueva idea"}>
+      <Stack gap="sm">
+        <TextInput label="Título" value={form.title} maxLength={120} onChange={(e) => setForm({ ...form, title: e.currentTarget.value })} data-autofocus />
+        <Text size="sm" fw={600}>
+          Guion ({words(form.scenes)} palabras; entre 70 y 90 son unos 30 segundos)
+        </Text>
+        {form.scenes.map((scene, index) => (
+          <Paper key={index} p="sm">
+            <Group justify="space-between" mb={4}>
+              <Text size="xs" c="dimmed">
+                Escena {index + 1}
+              </Text>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                disabled={form.scenes.length === 1}
+                onClick={() => setForm({ ...form, scenes: form.scenes.filter((_, i) => i !== index) })}
+                aria-label={`Quitar escena ${index + 1}`}
+              >
+                <IconTrash size={14} />
+              </ActionIcon>
+            </Group>
+            <Textarea label="Lo que se dice" autosize value={scene.text} maxLength={300} onChange={(e) => setScene(index, { text: e.currentTarget.value })} />
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs" mt="xs">
+              <TextInput
+                label="Palabra resaltada"
+                value={scene.highlight}
+                maxLength={60}
+                error={scene.highlight && !scene.text.toLowerCase().includes(scene.highlight.trim().toLowerCase()) ? "No está en la frase" : undefined}
+                onChange={(e) => setScene(index, { highlight: e.currentTarget.value })}
+              />
+              <TextInput label="Qué se ve (en inglés)" value={scene.footage} maxLength={120} onChange={(e) => setScene(index, { footage: e.currentTarget.value })} />
+              <TextInput label="Cartel" value={scene.cardTitle} maxLength={40} onChange={(e) => setScene(index, { cardTitle: e.currentTarget.value })} />
+              <TextInput label="Detalle del cartel" value={scene.cardSubtitle} maxLength={50} onChange={(e) => setScene(index, { cardSubtitle: e.currentTarget.value })} />
+            </SimpleGrid>
+          </Paper>
+        ))}
+        <Button
+          variant="default"
+          leftSection={<IconPlus size={16} />}
+          disabled={form.scenes.length >= MAX_SCENES}
+          onClick={() => setForm({ ...form, scenes: [...form.scenes, EMPTY_SCENE] })}
+        >
+          Agregar escena
+        </Button>
+        <Textarea
+          label="Texto de la publicación"
+          autosize
+          minRows={4}
+          maxRows={14}
+          value={form.caption}
+          onChange={(e) => setForm({ ...form, caption: e.currentTarget.value })}
+          error={length > MAX_CAPTION ? `Con los hashtags son ${length} caracteres; el máximo es ${MAX_CAPTION}` : undefined}
+        />
+        <TagsInput label="Hashtags" value={form.hashtags} maxTags={MAX_HASHTAGS} onChange={(hashtags) => setForm({ ...form, hashtags })} />
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button loading={saving} disabled={!form.title.trim() || !form.scenes.some((s) => s.text.trim())} onClick={() => void save()}>
+            Guardar
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}

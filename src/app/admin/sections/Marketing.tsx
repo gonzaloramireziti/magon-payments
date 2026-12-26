@@ -9,7 +9,6 @@ import {
   Button,
   Group,
   Loader,
-  Menu,
   Modal,
   Paper,
   SegmentedControl,
@@ -22,8 +21,8 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { IconBrandInstagram, IconChevronDown, IconMovie, IconPlus, IconSparkles, IconTrash } from "@tabler/icons-react";
-import { ANIMATED_LOOKS, ANIMATION_BUDGET_USD, fullCaption, lookLabel, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, type Idea, type IdeaContent, type IdeaStatus, type Scene } from "@/lib/marketing/rules";
+import { IconBrandInstagram, IconMovie, IconPlus, IconSparkles, IconTrash } from "@tabler/icons-react";
+import { fullCaption, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, type Idea, type IdeaContent, type IdeaStatus, type Scene } from "@/lib/marketing/rules";
 import type { MarketingSetup } from "@/lib/marketing/media";
 import { api, notifyError, notifyOk } from "../lib/api";
 
@@ -56,7 +55,6 @@ export function MarketingSection() {
   const [editing, setEditing] = useState<{ id: string | null; content: IdeaContent } | null>(null);
   const [approving, setApproving] = useState<Idea | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [animating, setAnimating] = useState<Idea | null>(null);
   const [rendering, setRendering] = useState<string[]>([]);
 
   const load = useCallback(async () => {
@@ -77,17 +75,16 @@ export function MarketingSection() {
 
   const replace = useCallback((idea: Idea) => setIdeas((all) => (all ?? []).map((i) => (i.id === idea.id ? idea : i))), []);
 
-  // Instagram procesa el video durante unos minutos y una animación tarda más: se consulta hasta que terminan.
-  const waiting = (ideas ?? []).filter((i) => i.status === "publishing" || i.animation).map((i) => i.id).join(",");
+  // Instagram procesa el video durante unos minutos: se consulta hasta que queda publicado.
+  const publishing = (ideas ?? []).filter((i) => i.status === "publishing").map((i) => i.id).join(",");
   useEffect(() => {
-    if (!waiting) return;
+    if (!publishing) return;
     const check = async () => {
-      for (const id of waiting.split(",")) {
+      for (const id of publishing.split(",")) {
         try {
           const { idea } = await api<{ idea: Idea }>(ENDPOINT, { method: "POST", json: { action: "advance", id } });
           replace(idea);
           if (idea.status === "published") notifyOk(`Se publicó «${idea.title}»`);
-          else if (idea.status === "ready" && !idea.animation && !idea.lastError) notifyOk(`El video de «${idea.title}» está listo para revisar`);
         } catch {
           /* se reintenta en el próximo ciclo */
         }
@@ -96,7 +93,7 @@ export function MarketingSection() {
     void check();
     const timer = window.setInterval(() => void check(), 20_000);
     return () => window.clearInterval(timer);
-  }, [waiting, replace]);
+  }, [publishing, replace]);
 
   async function run(id: string, action: () => Promise<void>) {
     setBusy(id);
@@ -126,30 +123,14 @@ export function MarketingSection() {
   const move = (idea: Idea, status: IdeaStatus) =>
     run(idea.id, async () => replace((await api<{ idea: Idea }>(ENDPOINT, { method: "PATCH", json: { id: idea.id, status } })).idea));
 
-  async function select(idea: Idea) {
-    if (idea.status !== "idea") return;
-    replace((await api<{ idea: Idea }>(ENDPOINT, { method: "PATCH", json: { id: idea.id, status: "selected" } })).idea);
-    setTab("producir");
-  }
-
-  /** La animación sigue en el servidor aunque se cierre el panel. */
-  const animate = (idea: Idea, look: string) =>
-    run(idea.id, async () => {
-      await select(idea);
-      replace((await api<{ idea: Idea }>(`${ENDPOINT}/render`, { method: "POST", json: { id: idea.id, style: "animated", look } })).idea);
-      setAnimating(null);
-    });
-
-  const cancelAnimation = (idea: Idea) => {
-    if (!window.confirm("¿Cancelar la animación? Lo que ya se gastó en Claude no se recupera.")) return;
-    void run(idea.id, async () => replace((await api<{ idea: Idea }>(ENDPOINT, { method: "POST", json: { action: "cancelAnimation", id: idea.id } })).idea));
-  };
-
   /** Arma el video en el servidor. Se puede seguir usando el panel mientras tanto. */
   async function render(idea: Idea) {
     setRendering((ids) => [...ids, idea.id]);
     try {
-      await select(idea);
+      if (idea.status === "idea") {
+        replace((await api<{ idea: Idea }>(ENDPOINT, { method: "PATCH", json: { id: idea.id, status: "selected" } })).idea);
+        setTab("producir");
+      }
       replace((await api<{ idea: Idea }>(`${ENDPOINT}/render`, { method: "POST", json: { id: idea.id } })).idea);
       setTab("listos");
       notifyOk(`El video de «${idea.title}» está listo para revisar`);
@@ -187,7 +168,7 @@ export function MarketingSection() {
         !setup.instagram && "INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN, para publicar.",
       ].filter((item): item is string => Boolean(item))
     : [];
-  const locked = (idea: Idea) => busy === idea.id || rendering.includes(idea.id) || idea.animation !== null;
+  const locked = (idea: Idea) => busy === idea.id || rendering.includes(idea.id);
   const current = TABS.find((t) => t.value === tab)!;
   const visible = (ideas ?? []).filter((i) => current.statuses.includes(i.status));
   const total = (statuses: IdeaStatus[]) => (ideas ?? []).filter((i) => statuses.includes(i.status)).length;
@@ -312,21 +293,8 @@ export function MarketingSection() {
               <Group gap="xs" mt="sm" wrap="nowrap">
                 <Loader size="xs" />
                 <Text size="sm" c="dimmed">
-                  Armando el video. Tarda uno o dos minutos. Podés seguir usando el panel.
+                  Armando el video. Tarda uno o dos minutos; podés seguir usando el panel.
                 </Text>
-              </Group>
-            )}
-
-            {idea.animation && (
-              <Group gap="xs" mt="sm" wrap="nowrap">
-                <Loader size="xs" />
-                <Text size="sm" c="dimmed" style={{ flex: 1 }}>
-                  Claude está dibujando el video en estilo {lookLabel(idea.animation.look)}. Empezó a las{" "}
-                  {new Date(idea.animation.startedAt).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })} y puede tardar más de una hora. Podés cerrar el panel.
-                </Text>
-                <Button size="xs" variant="subtle" color="gray" loading={busy === idea.id} onClick={() => cancelAnimation(idea)}>
-                  Cancelar
-                </Button>
               </Group>
             )}
 
@@ -338,14 +306,9 @@ export function MarketingSection() {
 
             <Group gap="xs" mt="md">
               {(idea.status === "idea" || idea.status === "selected") && (
-                <CreateMenu
-                  label="Crear video"
-                  primary={true}
-                  setup={setup}
-                  disabled={locked(idea)}
-                  onStock={() => void render(idea)}
-                  onAnimate={() => setAnimating(idea)}
-                />
+                <Button size="xs" leftSection={<IconMovie size={14} />} disabled={!setup?.footage || locked(idea)} onClick={() => void render(idea)}>
+                  Crear video
+                </Button>
               )}
               {idea.status === "selected" && (
                 <Button size="xs" variant="default" disabled={locked(idea)} onClick={() => void move(idea, "idea")}>
@@ -357,14 +320,9 @@ export function MarketingSection() {
                   <Button size="xs" leftSection={<IconBrandInstagram size={14} />} disabled={!setup?.instagram || locked(idea)} onClick={() => setApproving(idea)}>
                     Aprobar y publicar
                   </Button>
-                  <CreateMenu
-                  label="Crear otra versión"
-                  primary={false}
-                  setup={setup}
-                  disabled={locked(idea)}
-                  onStock={() => void render(idea)}
-                  onAnimate={() => setAnimating(idea)}
-                />
+                  <Button size="xs" variant="default" disabled={!setup?.footage || locked(idea)} onClick={() => void render(idea)}>
+                    Crear otra versión
+                  </Button>
                 </>
               )}
               {idea.status === "discarded" && (
@@ -414,10 +372,6 @@ export function MarketingSection() {
         />
       )}
 
-      {animating && (
-        <AnimateModal busy={busy === animating.id} onClose={() => setAnimating(null)} onStart={(look) => void animate(animating, look)} />
-      )}
-
       <Modal opened={approving !== null} onClose={() => setApproving(null)} title="Publicar en Instagram">
         {approving && (
           <Stack gap="sm">
@@ -439,78 +393,6 @@ export function MarketingSection() {
         )}
       </Modal>
     </Stack>
-  );
-}
-
-/** Elige cómo se dibuja el video animado. */
-function AnimateModal({ busy, onClose, onStart }: { busy: boolean; onClose: () => void; onStart: (look: string) => void }) {
-  const [look, setLook] = useState(ANIMATED_LOOKS[0].value);
-  return (
-    <Modal opened onClose={onClose} title="Video animado">
-      <Stack gap="sm">
-        <Select
-          label="Estilo"
-          data={ANIMATED_LOOKS.map(({ value, label }) => ({ value, label }))}
-          description={ANIMATED_LOOKS.find((l) => l.value === look)?.hint}
-          value={look}
-          onChange={(value) => setLook(value ?? look)}
-          allowDeselect={false}
-          maxDropdownHeight={260}
-        />
-        <Text size="sm" c="dimmed">
-          Claude dibuja cada escena siguiendo la voz. Gasta de tu saldo de Anthropic, con un tope de unos USD {ANIMATION_BUDGET_USD} por video, y puede tardar más de una hora.
-        </Text>
-        <Group justify="flex-end">
-          <Button variant="default" onClick={onClose}>
-            Cancelar
-          </Button>
-          <Button loading={busy} onClick={() => onStart(look)}>
-            Crear animación
-          </Button>
-        </Group>
-      </Stack>
-    </Modal>
-  );
-}
-
-/** Elige de dónde salen las imágenes del video. */
-function CreateMenu({
-  label,
-  primary,
-  setup,
-  disabled,
-  onStock,
-  onAnimate,
-}: {
-  label: string;
-  primary: boolean;
-  setup: MarketingSetup | null;
-  disabled: boolean;
-  onStock: () => void;
-  onAnimate: () => void;
-}) {
-  return (
-    <Menu position="bottom-start" withinPortal>
-      <Menu.Target>
-        <Button size="xs" variant={primary ? "filled" : "default"} leftSection={<IconMovie size={14} />} rightSection={<IconChevronDown size={14} />} disabled={disabled}>
-          {label}
-        </Button>
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Menu.Item disabled={!setup?.footage} onClick={onStock}>
-          Realista
-          <Text size="xs" c="dimmed">
-            {setup?.footage ? "Con videos reales de Pixabay, sin costo por toma" : "Falta PIXABAY_API_KEY"}
-          </Text>
-        </Menu.Item>
-        <Menu.Item disabled={!setup?.animated} onClick={onAnimate}>
-          Animado
-          <Text size="xs" c="dimmed">
-            {setup?.animated ? `Dibujado por Claude en el estilo que elijas, hasta unos USD ${ANIMATION_BUDGET_USD} de tu saldo` : "Falta configurar la voz de ElevenLabs"}
-          </Text>
-        </Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
   );
 }
 

@@ -130,7 +130,7 @@ export async function deleteIdea(id: unknown): Promise<void> {
   if (row.video_path) await getSupabaseAdmin().storage.from(BUCKET).remove([row.video_path]);
 }
 
-function checkCaption(idea: { caption: string; hashtags: string[]; credits: string | null }): string {
+export function checkCaption(idea: { caption: string; hashtags: string[]; credits: string | null }): string {
   const caption = fullCaption(idea);
   if (caption.length > MAX_CAPTION) {
     throw new MarketingError("CAPTION_TOO_LONG", 400, `El texto con hashtags y créditos puede tener hasta ${MAX_CAPTION} caracteres`);

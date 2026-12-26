@@ -77,6 +77,8 @@ export const prospectFinder = {
 
 // Marketing: tomas de archivo y voz de los videos.
 export const pixabayApiKey = (process.env.PIXABAY_API_KEY ?? "").trim();
+/** Generador de tomas con IA (fal.ai) para los videos realistas. */
+export const falKey = (process.env.FAL_KEY ?? "").trim();
 export const elevenlabs = {
   apiKey: (process.env.ELEVENLABS_API_KEY ?? "").trim(),
   voiceId: (process.env.ELEVENLABS_VOICE_ID ?? "").trim(),

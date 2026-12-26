@@ -10,7 +10,7 @@ const FPS = 30;
 const RATE = 48_000;
 const END_SECONDS = 2;
 /** Silencio entre escenas. */
-const GAP = 0.25;
+export const GAP = 0.25;
 /** Una escena tarda segundos: más que esto es que ffmpeg se colgó. */
 const STEP_TIMEOUT_MS = 90_000;
 const VIDEO = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-maxrate", "12M", "-bufsize", "24M", "-pix_fmt", "yuv420p", "-r", String(FPS)];

@@ -6,10 +6,10 @@ import { produceVideo } from "@/lib/marketing/produce";
 import { readJson, routeError } from "@/lib/route";
 
 export const dynamic = "force-dynamic";
-// Con tomas de archivo lleva uno o dos minutos; generarlas con IA, varios más.
+// Con tomas de archivo lleva uno o dos minutos; preparar la máquina de un animado puede llevar varios más.
 export const maxDuration = 800;
 
-// POST { id, style?: "stock" | "realistic" } → arma el video de la idea y responde cuando quedó en «Listos».
+// POST { id } → arma el video de la idea y responde cuando quedó en «Listos».
 // POST { id, style: "animated", look } → responde enseguida; el video se sigue haciendo y se consulta con «advance».
 export async function POST(request: NextRequest) {
   const actor = await requireActor(request, "manage");
@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
       after(launch);
       return okJson({ idea });
     }
-    return okJson({ idea: await produceVideo(actor, id, style) });
+    return okJson({ idea: await produceVideo(actor, id) });
   } catch (error) {
     return routeError("marketing/render", "022", error);
   }

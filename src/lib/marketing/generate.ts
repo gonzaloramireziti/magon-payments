@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
+import { rateLimitMessage } from "@/lib/integrations/anthropicErrors";
 import { MarketingError, parseIdea, type IdeaContent } from "@/lib/marketing/rules";
 
 export const IDEAS_MODEL = "claude-opus-5-6";
@@ -73,7 +74,7 @@ export async function generateIdeas(
       throw new MarketingError("INVALID_KEY", 400, "Anthropic rechazó tu API key. Revisala en «Mis integraciones».");
     }
     if (error instanceof Anthropic.RateLimitError) {
-      throw new MarketingError("RATE_LIMITED", 429, "Anthropic está limitando los pedidos de tu cuenta. Probá en un rato.");
+      throw new MarketingError("RATE_LIMITED", 429, rateLimitMessage(error));
     }
     if (error instanceof Anthropic.APIConnectionTimeoutError) {
       throw new MarketingError("TIMEOUT", 504, "Claude tardó demasiado. Probá de nuevo o pedí menos ideas.");

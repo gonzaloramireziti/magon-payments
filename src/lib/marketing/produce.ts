@@ -40,9 +40,9 @@ async function download(url: string, file: string): Promise<void> {
   await writeFile(file, Buffer.from(await response.arrayBuffer()));
 }
 
-type Voice = { audio: string | null; timing: Timing };
+export type Voice = { audio: string | null; timing: Timing };
 
-async function record(dir: string, scenes: Scene[], index: number): Promise<Voice> {
+export async function record(dir: string, scenes: Scene[], index: number): Promise<Voice> {
   const { text } = scenes[index];
   if (!marketingSetup().voice) return { audio: null, timing: estimateTimes(text) };
   const speech = await speak({ text, previous: scenes[index - 1]?.text, next: scenes[index + 1]?.text });

@@ -23,7 +23,7 @@ import {
   Title,
 } from "@mantine/core";
 import { IconBrandInstagram, IconChevronDown, IconMovie, IconPlus, IconSparkles, IconTrash } from "@tabler/icons-react";
-import { fullCaption, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, realisticCost, type Idea, type IdeaContent, type IdeaStatus, type Scene, type VideoStyle } from "@/lib/marketing/rules";
+import { ANIMATED_LOOKS, ANIMATION_BUDGET_USD, fullCaption, lookLabel, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, realisticCost, type Idea, type IdeaContent, type IdeaStatus, type Scene, type VideoStyle } from "@/lib/marketing/rules";
 import type { MarketingSetup } from "@/lib/marketing/media";
 import { api, notifyError, notifyOk } from "../lib/api";
 
@@ -56,6 +56,7 @@ export function MarketingSection() {
   const [editing, setEditing] = useState<{ id: string | null; content: IdeaContent } | null>(null);
   const [approving, setApproving] = useState<Idea | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [animating, setAnimating] = useState<Idea | null>(null);
   const [rendering, setRendering] = useState<string[]>([]);
 
   const load = useCallback(async () => {
@@ -76,16 +77,17 @@ export function MarketingSection() {
 
   const replace = useCallback((idea: Idea) => setIdeas((all) => (all ?? []).map((i) => (i.id === idea.id ? idea : i))), []);
 
-  // Instagram procesa el video durante unos minutos: se consulta hasta que queda publicado.
-  const publishing = (ideas ?? []).filter((i) => i.status === "publishing").map((i) => i.id).join(",");
+  // Instagram procesa el video durante unos minutos y una animación tarda más: se consulta hasta que terminan.
+  const waiting = (ideas ?? []).filter((i) => i.status === "publishing" || i.animation).map((i) => i.id).join(",");
   useEffect(() => {
-    if (!publishing) return;
+    if (!waiting) return;
     const check = async () => {
-      for (const id of publishing.split(",")) {
+      for (const id of waiting.split(",")) {
         try {
           const { idea } = await api<{ idea: Idea }>(ENDPOINT, { method: "POST", json: { action: "advance", id } });
           replace(idea);
           if (idea.status === "published") notifyOk(`Se publicó «${idea.title}»`);
+          else if (idea.status === "ready" && !idea.animation && !idea.lastError) notifyOk(`El video de «${idea.title}» está listo para revisar`);
         } catch {
           /* se reintenta en el próximo ciclo */
         }
@@ -94,7 +96,7 @@ export function MarketingSection() {
     void check();
     const timer = window.setInterval(() => void check(), 20_000);
     return () => window.clearInterval(timer);
-  }, [publishing, replace]);
+  }, [waiting, replace]);
 
   async function run(id: string, action: () => Promise<void>) {
     setBusy(id);
@@ -124,14 +126,30 @@ export function MarketingSection() {
   const move = (idea: Idea, status: IdeaStatus) =>
     run(idea.id, async () => replace((await api<{ idea: Idea }>(ENDPOINT, { method: "PATCH", json: { id: idea.id, status } })).idea));
 
+  async function select(idea: Idea) {
+    if (idea.status !== "idea") return;
+    replace((await api<{ idea: Idea }>(ENDPOINT, { method: "PATCH", json: { id: idea.id, status: "selected" } })).idea);
+    setTab("producir");
+  }
+
+  /** La animación sigue en el servidor aunque se cierre el panel. */
+  const animate = (idea: Idea, look: string) =>
+    run(idea.id, async () => {
+      await select(idea);
+      replace((await api<{ idea: Idea }>(`${ENDPOINT}/render`, { method: "POST", json: { id: idea.id, style: "animated", look } })).idea);
+      setAnimating(null);
+    });
+
+  const cancelAnimation = (idea: Idea) => {
+    if (!window.confirm("¿Cancelar la animación? Lo que ya se gastó en Claude no se recupera.")) return;
+    void run(idea.id, async () => replace((await api<{ idea: Idea }>(ENDPOINT, { method: "POST", json: { action: "cancelAnimation", id: idea.id } })).idea));
+  };
+
   /** Arma el video en el servidor. Se puede seguir usando el panel mientras tanto. */
   async function render(idea: Idea, style: VideoStyle) {
     setRendering((ids) => [...ids, idea.id]);
     try {
-      if (idea.status === "idea") {
-        replace((await api<{ idea: Idea }>(ENDPOINT, { method: "PATCH", json: { id: idea.id, status: "selected" } })).idea);
-        setTab("producir");
-      }
+      await select(idea);
       replace((await api<{ idea: Idea }>(`${ENDPOINT}/render`, { method: "POST", json: { id: idea.id, style } })).idea);
       setTab("listos");
       notifyOk(`El video de «${idea.title}» está listo para revisar`);
@@ -170,7 +188,7 @@ export function MarketingSection() {
         !setup.instagram && "INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN, para publicar.",
       ].filter((item): item is string => Boolean(item))
     : [];
-  const locked = (idea: Idea) => busy === idea.id || rendering.includes(idea.id);
+  const locked = (idea: Idea) => busy === idea.id || rendering.includes(idea.id) || idea.animation !== null;
   const current = TABS.find((t) => t.value === tab)!;
   const visible = (ideas ?? []).filter((i) => current.statuses.includes(i.status));
   const total = (statuses: IdeaStatus[]) => (ideas ?? []).filter((i) => statuses.includes(i.status)).length;
@@ -300,6 +318,19 @@ export function MarketingSection() {
               </Group>
             )}
 
+            {idea.animation && (
+              <Group gap="xs" mt="sm" wrap="nowrap">
+                <Loader size="xs" />
+                <Text size="sm" c="dimmed" style={{ flex: 1 }}>
+                  Claude está dibujando el video en estilo {lookLabel(idea.animation.look)}. Empezó a las{" "}
+                  {new Date(idea.animation.startedAt).toLocaleTimeString("es-AR", { hour: "2-digit", minute: "2-digit" })} y puede tardar más de una hora. Podés cerrar el panel.
+                </Text>
+                <Button size="xs" variant="subtle" color="gray" loading={busy === idea.id} onClick={() => cancelAnimation(idea)}>
+                  Cancelar
+                </Button>
+              </Group>
+            )}
+
             {idea.lastError && !rendering.includes(idea.id) && (
               <Alert color="red" mt="sm" py="xs">
                 {idea.lastError}
@@ -315,6 +346,7 @@ export function MarketingSection() {
                   cost={realisticCost(idea.scenes)}
                   disabled={locked(idea)}
                   onPick={(style) => void render(idea, style)}
+                  onAnimate={() => setAnimating(idea)}
                 />
               )}
               {idea.status === "selected" && (
@@ -334,6 +366,7 @@ export function MarketingSection() {
                   cost={realisticCost(idea.scenes)}
                   disabled={locked(idea)}
                   onPick={(style) => void render(idea, style)}
+                  onAnimate={() => setAnimating(idea)}
                 />
                 </>
               )}
@@ -384,6 +417,10 @@ export function MarketingSection() {
         />
       )}
 
+      {animating && (
+        <AnimateModal busy={busy === animating.id} onClose={() => setAnimating(null)} onStart={(look) => void animate(animating, look)} />
+      )}
+
       <Modal opened={approving !== null} onClose={() => setApproving(null)} title="Publicar en Instagram">
         {approving && (
           <Stack gap="sm">
@@ -408,6 +445,37 @@ export function MarketingSection() {
   );
 }
 
+/** Elige cómo se dibuja el video animado. */
+function AnimateModal({ busy, onClose, onStart }: { busy: boolean; onClose: () => void; onStart: (look: string) => void }) {
+  const [look, setLook] = useState(ANIMATED_LOOKS[0].value);
+  return (
+    <Modal opened onClose={onClose} title="Video animado">
+      <Stack gap="sm">
+        <Select
+          label="Estilo"
+          data={ANIMATED_LOOKS.map(({ value, label }) => ({ value, label }))}
+          description={ANIMATED_LOOKS.find((l) => l.value === look)?.hint}
+          value={look}
+          onChange={(value) => setLook(value ?? look)}
+          allowDeselect={false}
+          maxDropdownHeight={260}
+        />
+        <Text size="sm" c="dimmed">
+          Claude dibuja cada escena siguiendo la voz. Gasta de tu saldo de Anthropic, con un tope de unos USD {ANIMATION_BUDGET_USD} por video, y puede tardar más de una hora.
+        </Text>
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button loading={busy} onClick={() => onStart(look)}>
+            Crear animación
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
 /** Elige de dónde salen las imágenes del video. */
 function CreateMenu({
   label,
@@ -416,6 +484,7 @@ function CreateMenu({
   cost,
   disabled,
   onPick,
+  onAnimate,
 }: {
   label: string;
   primary: boolean;
@@ -423,6 +492,7 @@ function CreateMenu({
   cost: number;
   disabled: boolean;
   onPick: (style: VideoStyle) => void;
+  onAnimate: () => void;
 }) {
   return (
     <Menu position="bottom-start" withinPortal>
@@ -442,6 +512,12 @@ function CreateMenu({
           Realista con IA
           <Text size="xs" c="dimmed">
             {setup?.realistic ? `Tomas generadas para el guion, unos USD ${cost.toFixed(2)} en fal.ai` : "Falta FAL_KEY"}
+          </Text>
+        </Menu.Item>
+        <Menu.Item disabled={!setup?.animated} onClick={onAnimate}>
+          Animado
+          <Text size="xs" c="dimmed">
+            {setup?.animated ? `Dibujado por Claude en el estilo que elijas, hasta unos USD ${ANIMATION_BUDGET_USD} de tu saldo` : "Falta configurar la voz de ElevenLabs"}
           </Text>
         </Menu.Item>
       </Menu.Dropdown>

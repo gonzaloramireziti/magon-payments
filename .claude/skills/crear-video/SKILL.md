@@ -5,23 +5,22 @@ description: Arma los videos cortos de Marketing de Magon (reels verticales con 
 
 # Crear video
 
-Lleva una idea de «Para producir» a un video en «Listos». La publicación en Instagram la aprueba una persona desde el panel (Marketing → Listos → Aprobar y publicar): no publiques por otro medio.
+Lleva una idea de «Para producir» a un video en «Listos». Es lo mismo que el botón «Crear video» del panel, más la comprobación de datos y la revisión. La publicación en Instagram la aprueba una persona desde el panel (Marketing → Listos → Aprobar y publicar): no publiques por otro medio.
 
 Los comandos se corren desde la raíz del repo. `V` es `node .claude/skills/crear-video/scripts/video.mjs`.
 
 ## Preparación
 
-La primera vez, `npm install --prefix .claude/skills/crear-video`. En `.claude/skills/crear-video/.env` van la URL del panel y su clave (ver `.env.example`); las de tomas y voz están en el servidor del panel (Vercel). Si falta una, pedile a la persona que la cargue ella; no la pidas por el chat.
+Necesita las dependencias del repo (`npm install` en la raíz). En `.claude/skills/crear-video/.env` van la URL del panel y su clave (ver `.env.example`); las de tomas y voz están en el servidor del panel (Vercel). Si falta una, pedile a la persona que la cargue ella; no la pidas por el chat.
 
 ## Pasos
 
 1. **Elegir la idea.** `V lista` muestra las que están para producir. Si no hay ninguna, ofrecé escribir ideas nuevas (abajo). Con varias, hacé la que pidieron o la más vieja.
 2. **Bajarla.** `V bajar <id>` crea `videos/<id>/idea.json`.
 3. **Comprobar los datos.** Buscá en la web cada elemento de `facts` y cualquier otro hecho del guion, en una fuente confiable. Si algo es falso o no se puede confirmar, corregí el guion en `idea.json`, guardalo con `V guardar <id>` y contalo al final. No produzcas un video con un dato sin confirmar.
-4. **Tomas.** `V tomas <id>` baja un clip por escena a `videos/<id>/clips/` y arma `hoja.jpg` con un cuadro de cada uno. Mirá la hoja: cada toma tiene que corresponder a lo que se dice, sin marcas ajenas, texto ni marcas de agua. Las horizontales se recortan al centro: fijate que lo importante no quede afuera. Para cambiar una, `V tomas <id> --escena 3 --buscar "old cash register"`; repetir la misma búsqueda trae otra opción. También sirve un clip propio copiado como `clips/3.mp4`.
-5. **Armar.** `V armar <id>` genera la voz y `videos/<id>/video.mp4`, y rehace `hoja.jpg` con cuadros del video. Con `--musica <archivo>` agrega música de fondo, que tiene que tener licencia para uso comercial.
-6. **Revisar.** Mirá la hoja: subtítulos legibles y sin errores, carteles completos, cierre con el logo. La duración tiene que quedar entre 20 y 45 segundos; si no, ajustá el guion.
-7. **Subir.** `V subir <id>` lo deja en «Listos» con los créditos de las tomas.
+4. **Armar.** `V armar <id>` arma el video en el servidor del panel (tomas, voz, subtítulos y cierre), lo deja en «Listos» y lo baja a `videos/<id>/video.mp4` con una hoja de cuadros, `hoja.jpg`.
+5. **Revisar.** Mirá la hoja: cada toma tiene que corresponder a lo que se dice, sin marcas ajenas, texto ni marcas de agua; subtítulos legibles, carteles completos y cierre con el logo. La duración tiene que quedar entre 20 y 45 segundos.
+6. **Corregir si hace falta.** Cambiá `footage` o el texto de la escena en `idea.json`, `V guardar <id>` y `V armar <id>` de nuevo. Rehacer también rota las tomas y vuelve a gastar cuota de voz.
 
 Al terminar, decí qué video quedó listo para aprobar, cuánto dura, qué datos comprobaste y con qué fuentes, y si salió sin voz.
 

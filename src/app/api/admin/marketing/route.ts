@@ -2,18 +2,16 @@ import type { NextRequest } from "next/server";
 import { requireActor } from "@/lib/admin/access";
 import { getAdminSession } from "@/lib/admin/auth";
 import { errorJson, okJson } from "@/lib/http";
-import { marketingSetup, searchFootage, speak } from "@/lib/marketing/media";
+import { marketingSetup } from "@/lib/marketing/media";
 import {
   advancePublishing,
   approveAndPublish,
-  attachVideo,
   createIdea,
   deleteIdea,
   generate,
   getIdea,
   listIdeas,
   updateIdea,
-  uploadUrl,
 } from "@/lib/marketing/service";
 import { readJson, routeError } from "@/lib/route";
 
@@ -38,8 +36,7 @@ export async function GET(request: NextRequest) {
 
 // POST { action, ... }:
 //   generate { topic?, count? } · create { title, scenes, caption, hashtags, facts }
-//   upload { id } → URL firmada · attach { id, path, credits? } · publish { id } · advance { id }
-//   footage { query } · voice { text, previous?, next? } (para la skill crear-video)
+//   publish { id } · advance { id }. El video se arma en ./render.
 export async function POST(request: NextRequest) {
   const actor = await requireActor(request, "manage");
   if (actor instanceof Response) return actor;
@@ -50,20 +47,12 @@ export async function POST(request: NextRequest) {
         return okJson({ ideas: await generate(actor, body) });
       case "create":
         return okJson({ idea: await createIdea(actor, body) });
-      case "upload":
-        return okJson({ upload: await uploadUrl(body.id) });
-      case "attach":
-        return okJson({ idea: await attachVideo(body) });
       case "publish":
         // La aprobación es de una persona con sesión en el panel: la API key (la skill) no publica.
         if (!getAdminSession(request)) return errorJson("La publicación se aprueba desde el panel", 403, "NEEDS_PERSON");
         return okJson({ idea: await approveAndPublish(actor, body.id) });
       case "advance":
         return okJson({ idea: await advancePublishing(body.id) });
-      case "footage":
-        return okJson({ videos: await searchFootage(body.query) });
-      case "voice":
-        return okJson({ speech: await speak(body) });
       default:
         return errorJson("Acción inválida", 400, "INVALID_ACTION");
     }

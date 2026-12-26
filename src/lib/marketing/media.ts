@@ -2,10 +2,7 @@ import { elevenlabs, pixabayApiKey } from "@/lib/env";
 import { instagramConfigured } from "@/lib/marketing/instagram";
 import { MarketingError } from "@/lib/marketing/rules";
 
-/**
- * Tomas de archivo (Pixabay) y voz (ElevenLabs) para la skill crear-video. Las llama el servidor
- * para que las claves queden en producción y no en la máquina donde se arma el video.
- */
+/** Tomas de archivo (Pixabay) y voz (ElevenLabs) de los videos. */
 export type MarketingSetup = { footage: boolean; voice: string | null; instagram: boolean };
 
 export function marketingSetup(): MarketingSetup {

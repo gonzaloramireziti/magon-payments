@@ -18,7 +18,7 @@ import { IconCash, IconClockPlus, IconHandGrab, IconPlayerPlay, IconPlayerStop }
 import { api } from "../lib/api";
 import { relative } from "../lib/format";
 import { isClosed, STATUS_COLOR, STATUS_LABEL, URGENCY, type Me, type Ticket } from "../lib/tickets";
-import { duration, startTimer, stopTimer, todayLocal, useElapsed, useTimeEntries, useTimer, weekStart } from "../lib/time";
+import { duration, resumeTimer, startTimer, stopTimer, todayLocal, useElapsed, useTimeEntries, useTimer, weekStart } from "../lib/time";
 import type { TicketChanges } from "../board/Board";
 import { StatCard } from "./StatCard";
 import { EntryRow, LogTimeModal } from "./TimeWidgets";
@@ -61,7 +61,7 @@ export function Today({
   onPatch: (id: string, changes: TicketChanges) => Promise<void>;
   go: (section: "tablero" | "horas" | "resumen" | "infraestructura" | "ventas") => void;
 }) {
-  const { running, available } = useTimer();
+  const { running, available, paused } = useTimer();
   const elapsed = useElapsed(running?.runningSince);
   const [logOpen, setLogOpen] = useState(false);
   const [overview, setOverview] = useState<OverviewLite | null>(null);
@@ -165,19 +165,25 @@ export function Today({
         <Paper p="md">
           <Group justify="space-between" wrap="wrap" gap="sm">
             <div>
-              <Text fw={600}>{running ? `Trabajando hace ${duration(elapsed)}` : "Cronómetro parado"}</Text>
+              <Text fw={600}>{running ? `Trabajando hace ${duration(elapsed)}` : paused ? "Cronómetro en pausa" : "Cronómetro parado"}</Text>
               <Text size="sm" c="dimmed">
                 {running
                   ? running.ticketNumber
                     ? `#${running.ticketNumber} ${running.ticketTitle ?? ""}`
                     : running.clientName ?? "Tarea interna"
-                  : "Arrancalo desde un ticket (▶) o cargá las horas a mano."}
+                  : paused
+                    ? "No está contando. Reanudalo o cargá las horas a mano."
+                    : "Arranca solo mientras usás el panel; se corta a los 10 minutos sin actividad."}
               </Text>
             </div>
             <Group gap="xs">
               {running ? (
                 <Button color="red" variant="light" leftSection={<IconPlayerStop size={16} />} onClick={() => void stopTimer()}>
-                  Frenar y guardar
+                  {running.auto ? "Pausar" : "Frenar y guardar"}
+                </Button>
+              ) : paused ? (
+                <Button variant="light" leftSection={<IconPlayerPlay size={16} />} onClick={resumeTimer}>
+                  Reanudar
                 </Button>
               ) : (
                 <Button variant="light" leftSection={<IconPlayerPlay size={16} />} onClick={() => void startTimer({})}>

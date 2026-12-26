@@ -37,10 +37,7 @@ export async function getActor(request: NextRequest): Promise<Actor | null> {
   const session = getAdminSession(request);
   if (session) {
     if (session.userId === null) return asActor(session, "admin");
-    const found = await loadRole(session.userId).catch((error) => {
-      console.error("[access] no se pudo leer el rol", error);
-      return null;
-    });
+    const found = await loadRole(session.userId);
     if (!found || !found.active) return null;
     return asActor(session, found.role);
   }
@@ -55,7 +52,14 @@ export async function getActor(request: NextRequest): Promise<Actor | null> {
  *   if (actor instanceof Response) return actor;
  */
 export async function requireActor(request: NextRequest, permission?: Permission): Promise<Actor | NextResponse> {
-  const actor = await getActor(request);
+  let actor: Actor | null;
+  try {
+    actor = await getActor(request);
+  } catch (error) {
+    // Una falla de la base no es una sesión vencida: con 401 el panel mandaría a loguearse de nuevo.
+    console.error("[access] no se pudo leer el rol", error);
+    return errorJson("No se pudo verificar tu usuario. Probá de nuevo en un momento.", 503, "ACCESS_UNAVAILABLE");
+  }
   if (!actor) return errorJson("No autorizado", 401, "UNAUTHORIZED");
   if (permission && !can(actor.role, permission)) {
     return errorJson("Tu rol no tiene acceso a esto. Pedíselo a un administrador.", 403, "FORBIDDEN");

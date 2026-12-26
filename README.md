@@ -59,6 +59,10 @@ npm run dev                  # http://localhost:3000
 > agrega `admin_users.role` (los usuarios que ya existían quedan como administradores) y la tabla
 > `time_entries`. Sin esta migración todos siguen siendo admin y la sección Horas avisa que falta.
 
+> Para que las horas se cuenten solas mientras se usa el panel, ejecutá `supabase/migrations/021_auto_timer.sql`:
+> el tiempo va al ticket abierto (o a tarea interna) y se corta a los 10 minutos sin actividad. Sin esta
+> migración el cronómetro sigue siendo manual.
+
 > Para la conversación con el cliente en los tickets, ejecutá `supabase/migrations/013_client_conversation.sql`:
 > agrega el estado «Esperando al cliente» y los mensajes que ve y responde el cliente desde «Mis reportes».
 

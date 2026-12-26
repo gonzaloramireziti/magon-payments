@@ -8,7 +8,12 @@ import {
 } from "@/lib/env";
 
 export const ADMIN_COOKIE = "magon_admin";
-const SESSION_TTL_SECONDS = 60 * 60 * 12;
+// Los usuarios del panel quedan logueados 30 días, que se renuevan con el uso (/api/admin/me). Es seguro
+// porque en cada pedido se vuelve a mirar en la base que sigan activos. El acceso de emergencia no
+// tiene fila que se pueda desactivar: dura 12 horas y no se renueva.
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
+const EMERGENCY_TTL_SECONDS = 60 * 60 * 12;
+const RENEW_AFTER_SECONDS = 60 * 60 * 24;
 
 function safeEqual(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
@@ -37,6 +42,11 @@ export function adminLoginEnabled(): boolean {
 // que no tiene fila en admin_users.
 export type AdminSession = { userId: string | null; name: string; email: string | null };
 
+/** Duración de la sesión, en segundos, según quién entra. */
+export function sessionMaxAge(userId: string): number {
+  return userId === ENV_USER_ID ? EMERGENCY_TTL_SECONDS : SESSION_TTL_SECONDS;
+}
+
 export const ENV_USER_ID = "env";
 
 export function createSessionToken(user: { id: string; name: string; email?: string | null }): string {
@@ -45,13 +55,13 @@ export function createSessionToken(user: { id: string; name: string; email?: str
       u: user.id,
       n: user.name,
       e: user.email ?? null,
-      exp: Date.now() + SESSION_TTL_SECONDS * 1000,
+      exp: Date.now() + sessionMaxAge(user.id) * 1000,
     })
   ).toString("base64url");
   return `${payload}.${sign(payload)}`;
 }
 
-export function readSessionToken(token: string | undefined | null): AdminSession | null {
+function readPayload(token: string | undefined | null): (AdminSession & { expiresAt: number }) | null {
   if (!token) return null;
   const [payload, signature] = token.split(".");
   if (!payload || !signature) return null;
@@ -69,10 +79,24 @@ export function readSessionToken(token: string | undefined | null): AdminSession
       userId: id === ENV_USER_ID ? null : id,
       name: data.n ?? "Administrador",
       email: data.e ?? null,
+      expiresAt: data.exp,
     };
   } catch {
     return null;
   }
+}
+
+export function readSessionToken(token: string | undefined | null): AdminSession | null {
+  const data = readPayload(token);
+  return data && { userId: data.userId, name: data.name, email: data.email };
+}
+
+/** Token nuevo si la sesión es de un usuario del panel y ya tiene más de un día; si no, null. */
+export function renewSessionToken(token: string | undefined | null, now = Date.now()): string | null {
+  const data = readPayload(token);
+  if (!data?.userId) return null;
+  if (data.expiresAt - now > (SESSION_TTL_SECONDS - RENEW_AFTER_SECONDS) * 1000) return null;
+  return createSessionToken({ id: data.userId, name: data.name, email: data.email });
 }
 
 export function verifySessionToken(token: string | undefined | null): boolean {
@@ -103,4 +127,15 @@ export function isSecureRequest(request: NextRequest): boolean {
   return request.nextUrl.protocol === "https:";
 }
 
-export const ADMIN_SESSION_MAX_AGE = SESSION_TTL_SECONDS;
+/** Cookie de sesión del panel. */
+export function sessionCookie(request: NextRequest, token: string, maxAge: number) {
+  return {
+    name: ADMIN_COOKIE,
+    value: token,
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: isSecureRequest(request),
+    path: "/",
+    maxAge,
+  };
+}

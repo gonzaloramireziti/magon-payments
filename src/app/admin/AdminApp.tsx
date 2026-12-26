@@ -83,7 +83,7 @@ import { ProspectsSection } from "./sections/Prospects";
 import { ProspectFinderSection } from "./sections/ProspectFinder";
 import { QuotesSection } from "./sections/Quotes";
 import { HeaderTimer } from "./sections/TimeWidgets";
-import { refreshTimer } from "./lib/time";
+import { refreshTimer, useAutoTimer } from "./lib/time";
 import { roleLabel, type Permission } from "@/lib/admin/roles";
 import { api, notifyError } from "./lib/api";
 import { initials, relative } from "./lib/format";
@@ -179,6 +179,17 @@ export function AdminApp({ me }: { me: Me }) {
   useEffect(() => {
     if (me.id) void refreshTimer();
   }, [me.id]);
+
+  // Las horas corren solas: sobre el ticket abierto o, si no hay, como tarea interna.
+  useAutoTimer(Boolean(me.id), openTicketId);
+
+  // Mantiene viva la sesión mientras se usa el panel (el servidor la renueva una vez por día).
+  useEffect(() => {
+    const renew = () => void fetch("/api/admin/me", { cache: "no-store" }).catch(() => undefined);
+    renew();
+    const id = window.setInterval(renew, 6 * 60 * 60 * 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const go = useCallback(
     (id: SectionId) => {

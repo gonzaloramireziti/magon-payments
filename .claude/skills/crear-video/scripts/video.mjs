@@ -1,11 +1,12 @@
 // Comandos de la skill crear-video. Uso: node video.mjs <comando> <id> [opciones]
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { estimateTimes, groupWords, splitWords, timeGroups } from "./captions.mjs";
-import { searchClip } from "./stock.mjs";
+import { pickClip } from "./stock.mjs";
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = path.resolve(SKILL, "../../..");
@@ -75,6 +76,17 @@ async function contactSheet(shots, output) {
 
 // ---------------------------------------------------------------- tomas
 
+/** Busca tomas a través del panel. Pixabay pide guardar 24 horas cada respuesta en vez de repetirla. */
+async function search(query) {
+  const dir = path.join(ROOT, "videos", "busquedas");
+  const file = path.join(dir, `${createHash("sha1").update(query).digest("hex")}.json`);
+  if (existsSync(file) && Date.now() - statSync(file).mtimeMs < 24 * 60 * 60 * 1000) return readJson(file);
+  const { videos } = await panel("POST", { body: { action: "footage", query } });
+  mkdirSync(dir, { recursive: true });
+  writeJson(file, videos);
+  return videos;
+}
+
 async function footage() {
   const dir = dirOf(id);
   const idea = loadIdea(dir);
@@ -88,14 +100,13 @@ async function footage() {
   if (only !== null && !idea.scenes[only - 1]) throw new Error(`No hay escena ${options.escena}`);
   if (options.buscar && only === null) throw new Error("--buscar va junto con --escena");
 
-  const stock = { key: env("PIXABAY_API_KEY"), cacheDir: path.join(ROOT, "videos", "busquedas") };
   const missing = [];
   for (const [index, scene] of idea.scenes.entries()) {
     const n = index + 1;
     const file = path.join(clips, `${n}.mp4`);
     if (only !== null ? n !== only : existsSync(file)) continue;
     const query = options.buscar ?? scene.footage;
-    const found = query ? await searchClip(query, used, stock) : null;
+    const found = query ? pickClip(await search(query), used) : null;
     if (!found) {
       missing.push(`${n} («${query}»)`);
       continue;
@@ -115,30 +126,21 @@ async function footage() {
 
 // ---------------------------------------------------------------- voz
 
-async function voice(scenes, index, file) {
+async function voice(scenes, index, file, voiceId) {
   const { text } = scenes[index];
   const cache = `${file}.json`;
   if (existsSync(file) && existsSync(cache)) {
     const saved = readJson(cache);
-    if (saved.text === text && saved.voice === process.env.ELEVENLABS_VOICE_ID) return saved;
+    if (saved.text === text && saved.voice === voiceId) return saved;
   }
-  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(env("ELEVENLABS_VOICE_ID"))}/with-timestamps`, {
-    method: "POST",
-    headers: { "xi-api-key": env("ELEVENLABS_API_KEY"), "content-type": "application/json" },
-    // El texto vecino mantiene la entonación entre escenas.
-    body: JSON.stringify({ text, model_id: "eleven_multilingual_v2", previous_text: scenes[index - 1]?.text, next_text: scenes[index + 1]?.text }),
-  });
-  if (!response.ok) throw new Error(`ElevenLabs respondió ${response.status}: ${(await response.text()).slice(0, 300)}`);
-  const data = await response.json();
-  const alignment = data.alignment;
-  if (!alignment?.characters?.length) throw new Error("ElevenLabs no devolvió los tiempos de la voz");
-  writeFileSync(file, Buffer.from(data.audio_base64, "base64"));
+  const { speech } = await panel("POST", { body: { action: "voice", text, previous: scenes[index - 1]?.text, next: scenes[index + 1]?.text } });
+  writeFileSync(file, Buffer.from(speech.audio, "base64"));
   // Los tiempos vienen por carácter; se pasan a posiciones del texto (un emoji ocupa dos).
   const starts = [];
-  alignment.characters.forEach((c, i) => {
-    for (let k = 0; k < c.length; k++) starts.push(alignment.character_start_times_seconds[i]);
+  speech.characters.forEach((c, i) => {
+    for (let k = 0; k < c.length; k++) starts.push(speech.starts[i]);
   });
-  const result = { text, voice: process.env.ELEVENLABS_VOICE_ID, starts, end: alignment.character_end_times_seconds.at(-1) };
+  const result = { text, voice: speech.voice, starts, end: speech.end };
   writeJson(cache, result);
   return result;
 }
@@ -160,8 +162,9 @@ async function render() {
   const at = (name) => path.join(work, name);
   const missing = idea.scenes.map((_, i) => i + 1).filter((n) => !existsSync(path.join(dir, "clips", `${n}.mp4`)));
   if (missing.length) throw new Error(`Falta la toma de la escena ${missing.join(", ")}`);
-  const withVoice = Boolean(process.env.ELEVENLABS_API_KEY?.trim());
-  if (!withVoice) console.log("Sin ELEVENLABS_API_KEY: el video sale sin voz.");
+  const { setup } = await panel("GET", { query: "?status=selected" });
+  const withVoice = Boolean(setup.voice);
+  if (!withVoice) console.log("El panel no tiene la voz configurada (ELEVENLABS_API_KEY y ELEVENLABS_VOICE_ID): el video sale sin voz.");
 
   writeFileSync(at("degrade.png"), draw.gradient());
   writeFileSync(at("cierre.png"), await draw.endCard(ROOT));
@@ -172,7 +175,7 @@ async function render() {
   for (const [index, scene] of idea.scenes.entries()) {
     const n = index + 1;
     const audio = at(`voz-${n}.mp3`);
-    const timing = withVoice ? await voice(idea.scenes, index, audio) : estimateTimes(scene.text);
+    const timing = withVoice ? await voice(idea.scenes, index, audio, setup.voice) : estimateTimes(scene.text);
     // Cuadros enteros: así las escenas no se corren respecto de la voz.
     const frames = Math.ceil((timing.end + GAP) * FPS);
     const seconds = frames / FPS;

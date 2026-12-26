@@ -11,7 +11,7 @@ Los comandos se corren desde la raíz del repo. `V` es `node .claude/skills/crea
 
 ## Preparación
 
-La primera vez, `npm install --prefix .claude/skills/crear-video`. Las claves van en `.claude/skills/crear-video/.env` (ver `.env.example`). Si falta una, pedile a la persona que la cargue ella en ese archivo; no la pidas por el chat.
+La primera vez, `npm install --prefix .claude/skills/crear-video`. En `.claude/skills/crear-video/.env` van la URL del panel y su clave (ver `.env.example`); las de tomas y voz están en el servidor del panel (Vercel). Si falta una, pedile a la persona que la cargue ella; no la pidas por el chat.
 
 ## Pasos
 

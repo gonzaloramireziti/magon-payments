@@ -9,13 +9,15 @@ import { rankClips, shorterQueries, type Clip } from "@/lib/marketing/video/stoc
 const MODEL = "claude-opus-5-6";
 /** Opciones que se miran por escena. */
 const OPTIONS = 6;
-/** La segunda vuelta es para las escenas en las que ninguna opción servía. */
-const ROUNDS = 2;
+/** Las vueltas siguientes son para las escenas en las que ninguna opción servía. */
+const ROUNDS = 3;
+/** Búsquedas nuevas que puede proponer por escena. */
+const QUERIES = 3;
 
 type Search = (query: string) => Promise<StockVideo[]>;
 
 const ChoiceSchema = z.object({
-  scenes: z.array(z.object({ scene: z.number(), option: z.number(), query: z.string() })),
+  scenes: z.array(z.object({ scene: z.number(), option: z.number(), queries: z.array(z.string()) })),
 });
 
 const SYSTEM = `Elegís las tomas de archivo de un video corto narrado. Para cada escena ves una tira con opciones numeradas de izquierda a derecha, recortadas como se van a ver.
@@ -24,12 +26,15 @@ Elegí la opción que mejor acompaña lo que se dice en esa escena. Alguien que 
 
 - scene: el número de escena.
 - option: el número de la opción elegida, o 0 si ninguna sirve.
-- query: si option es 0, otra búsqueda en inglés de 1 a 3 palabras, con algo común en bancos de videos actuales (sin épocas, nombres propios ni marcas). Si elegiste una, dejalo vacío.`;
+- queries: si option es 0, tres búsquedas en inglés de 1 a 2 palabras, distintas entre sí y de la original, con cosas muy comunes en bancos de videos actuales (sin épocas, nombres propios ni marcas). Pensá qué objeto o acción cotidiana cuenta lo mismo. Si elegiste una, dejalo vacío.`;
 
-async function options(scene: Scene, query: string, search: Search, remake: boolean): Promise<Clip[]> {
+const LAST_ROUND = "Esta es la última vuelta: elegí siempre la opción que menos desentone, nunca 0.";
+
+/** Primeras opciones de la escena, con la búsqueda que trae la idea. */
+async function firstOptions(scene: Scene, search: Search, remake: boolean): Promise<Clip[]> {
   const found = new Map<number, Clip>();
   const wanted = remake ? OPTIONS * 2 : OPTIONS;
-  for (const q of shorterQueries(query || scene.footage)) {
+  for (const q of shorterQueries(scene.footage)) {
     for (const clip of rankClips(await search(q), q).slice(0, wanted)) if (!found.has(clip.id)) found.set(clip.id, clip);
     if (found.size >= wanted) break;
   }
@@ -39,7 +44,23 @@ async function options(scene: Scene, query: string, search: Search, remake: bool
   return all.slice(0, OPTIONS);
 }
 
-async function ask(apiKey: string, scenes: Scene[], pending: number[], sheets: Map<number, Buffer>) {
+/** Opciones de las búsquedas que propuso Claude, mezcladas y sin las que ya rechazó. */
+async function moreOptions(queries: string[], search: Search, rejected: Clip[]): Promise<Clip[]> {
+  const lists = await Promise.all(queries.map(async (q) => rankClips(await search(q), q)));
+  const seen = new Set(rejected.map((clip) => clip.id));
+  const mixed: Clip[] = [];
+  for (let i = 0; i < OPTIONS; i++) {
+    for (const list of lists) {
+      const clip = list[i];
+      if (!clip || seen.has(clip.id)) continue;
+      seen.add(clip.id);
+      mixed.push(clip);
+    }
+  }
+  return mixed.slice(0, OPTIONS);
+}
+
+async function ask(apiKey: string, scenes: Scene[], pending: number[], sheets: Map<number, Buffer>, last: boolean) {
   const content: Anthropic.Beta.BetaContentBlockParam[] = [
     { type: "text", text: `Guion completo:\n${scenes.map((s, i) => `${i + 1}. ${s.text}`).join("\n")}` },
   ];
@@ -49,6 +70,7 @@ async function ask(apiKey: string, scenes: Scene[], pending: number[], sheets: M
     content.push({ type: "text", text: `Escena ${index + 1}: «${scenes[index].text}»` });
     content.push({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: sheet.toString("base64") } });
   }
+  if (last) content.push({ type: "text", text: LAST_ROUND });
   const response = await new Anthropic({ apiKey, timeout: 45_000, maxRetries: 1 }).beta.messages.parse({
     model: MODEL,
     max_tokens: 8000,
@@ -71,7 +93,7 @@ export async function pickClips(
 ): Promise<Array<Clip | null>> {
   const picked: Array<Clip | null> = scenes.map(() => null);
   const fallback: Clip[][] = scenes.map(() => []);
-  const queries = scenes.map((s) => s.footage);
+  const queries: string[][] = scenes.map(() => []);
   let pending = scenes.map((_, i) => i);
 
   for (let round = 0; round < ROUNDS && pending.length; round++) {
@@ -79,8 +101,13 @@ export async function pickClips(
     const sheets = new Map<number, Buffer>();
     await Promise.all(
       pending.map(async (index) => {
-        const pool = await options(scenes[index], queries[index], search, remake);
-        fallback[index].push(...pool);
+        const pool = queries[index].length
+          ? await moreOptions(queries[index], search, fallback[index])
+          : round === 0
+            ? await firstOptions(scenes[index], search, remake)
+            : [];
+        // Las nuevas van adelante: las anteriores ya fueron rechazadas.
+        fallback[index].unshift(...pool);
         if (!apiKey || !pool.length) return;
         const { image, shown } = await optionSheet(pool);
         if (!shown.length) return;
@@ -89,13 +116,14 @@ export async function pickClips(
       })
     );
     if (!apiKey) break;
+    if (!sheets.size && round > 0) break;
     try {
-      for (const choice of await ask(apiKey, scenes, pending, sheets)) {
+      for (const choice of await ask(apiKey, scenes, pending, sheets, round === ROUNDS - 1)) {
         const index = choice.scene - 1;
         if (!pending.includes(index)) continue;
         const clip = pools.get(index)?.[choice.option - 1];
         if (clip && !picked.some((p) => p?.id === clip.id)) picked[index] = clip;
-        else if (choice.query.trim()) queries[index] = choice.query.trim();
+        else queries[index] = choice.queries.map((q) => q.trim()).filter(Boolean).slice(0, QUERIES);
       }
     } catch (error) {
       console.error("[marketing/video] no se pudieron elegir las tomas con Claude", error);

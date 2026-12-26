@@ -24,11 +24,12 @@ describe("tomas y voz", () => {
   });
 
   it("devuelve las tomas sin archivos vacíos", async () => {
+    const tiny = { url: "", width: 0, height: 0, thumbnail: "https://cdn/1.jpg" };
     const medium = { url: "https://cdn/1.mp4", width: 1080, height: 1920, size: 5 };
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ hits: [{ id: 1, duration: 9, user: "Ana", pageURL: "p", videos: { large: { url: "", width: 0, height: 0 }, medium } }] })));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ hits: [{ id: 1, duration: 9, user: "Ana", tags: "shop, store", videos: { large: { url: "", width: 0, height: 0 }, medium, tiny } }] })));
     const { searchFootage } = await load();
     expect(await searchFootage("shop")).toEqual([
-      { id: 1, duration: 9, author: "Ana", page: "p", files: [{ url: "https://cdn/1.mp4", width: 1080, height: 1920 }] },
+      { id: 1, duration: 9, author: "Ana", tags: "shop, store", thumbnail: "https://cdn/1.jpg", files: [{ url: "https://cdn/1.mp4", width: 1080, height: 1920 }] },
     ]);
   });
 

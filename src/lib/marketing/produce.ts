@@ -1,24 +1,31 @@
-import { randomInt } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { unstable_cache } from "next/cache";
+import type { Actor } from "@/lib/admin/access";
+import { anthropicKeyFor } from "@/lib/integrations/service";
 import { marketingSetup, searchFootage, speak } from "@/lib/marketing/media";
 import { MarketingError, type Idea, type Scene } from "@/lib/marketing/rules";
 import { noteError, producible, storeVideo } from "@/lib/marketing/service";
 import { estimateTimes, expandStarts } from "@/lib/marketing/video/captions";
+import { pickClips } from "@/lib/marketing/video/pick";
 import { renderVideo, type Material } from "@/lib/marketing/video/render";
-import { pickClip, shorterQueries, type Clip } from "@/lib/marketing/video/stock";
+import type { Clip } from "@/lib/marketing/video/stock";
 
 // Pixabay pide guardar cada búsqueda 24 horas en vez de repetirla.
-const search = unstable_cache((query: string) => searchFootage(query), ["marketing-footage"], { revalidate: 24 * 60 * 60 });
+const search = unstable_cache((query: string) => searchFootage(query), ["marketing-footage-v2"], { revalidate: 24 * 60 * 60 });
 
-async function findClip(scene: Scene, number: number, used: Set<number>, variant: number): Promise<Clip> {
-  for (const query of shorterQueries(scene.footage)) {
-    const clip = pickClip(await search(query), used, variant);
-    if (clip) return clip;
+async function apiKeyOf(actor: Actor): Promise<string | null> {
+  if (!actor.userId) return null;
+  try {
+    return await anthropicKeyFor(actor.userId);
+  } catch {
+    return null; // sin Claude conectado, las tomas se eligen por etiquetas
   }
-  throw new MarketingError(
+}
+
+function noFootage(scene: Scene, number: number): MarketingError {
+  return new MarketingError(
     "NO_FOOTAGE",
     422,
     scene.footage
@@ -34,22 +41,16 @@ async function download(url: string, file: string): Promise<void> {
 }
 
 /** Arma el video de una idea (tomas, voz, subtítulos y cierre) y lo deja listo para aprobar. */
-export async function produceVideo(id: unknown): Promise<Idea> {
+export async function produceVideo(actor: Actor, id: unknown): Promise<Idea> {
   const { idea, remake } = await producible(id);
   const { footage, voice } = marketingSetup();
   if (!footage) throw new MarketingError("PIXABAY_NOT_CONFIGURED", 503, "Falta PIXABAY_API_KEY en el servidor");
 
   const { scenes } = idea;
-  const used = new Set<number>();
-  const authors = new Set<string>();
-  const variant = remake ? randomInt(1, 5) : 0;
   const dir = await mkdtemp(path.join(tmpdir(), "magon-video-"));
 
-  async function prepare(index: number): Promise<Material> {
+  async function prepare(index: number, found: Clip): Promise<Material> {
     const scene = scenes[index];
-    const found = await findClip(scene, index + 1, used, variant);
-    used.add(found.id);
-    if (found.author) authors.add(found.author);
     const clip = path.join(dir, `toma-${index}.mp4`);
     const [, speech] = await Promise.all([
       download(found.url, clip),
@@ -62,7 +63,13 @@ export async function produceVideo(id: unknown): Promise<Idea> {
   }
 
   try {
-    const { file } = await renderVideo(dir, scenes, prepare);
+    const picked = await pickClips(scenes, { search, apiKey: await apiKeyOf(actor), remake });
+    const clips = picked.map((clip, index) => {
+      if (!clip) throw noFootage(scenes[index], index + 1);
+      return clip;
+    });
+    const authors = new Set(clips.map((clip) => clip.author).filter(Boolean));
+    const { file } = await renderVideo(dir, scenes, (index) => prepare(index, clips[index]));
     return await storeVideo(idea.id, await readFile(file), authors.size ? `Tomas: ${[...authors].join(", ")} (Pixabay)` : null);
   } catch (error) {
     // Queda en la idea: si la persona cerró la pestaña, lo ve al volver.

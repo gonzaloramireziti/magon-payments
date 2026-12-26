@@ -14,7 +14,7 @@ export function marketingSetup(): MarketingSetup {
 }
 
 type StockFile = { url: string; width: number; height: number };
-export type StockVideo = { id: number; duration: number; author: string; page: string; files: StockFile[] };
+export type StockVideo = { id: number; duration: number; author: string; tags: string; thumbnail: string; files: StockFile[] };
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
@@ -39,13 +39,14 @@ export async function searchFootage(rawQuery: unknown): Promise<StockVideo[]> {
   if (!q) throw new MarketingError("MISSING_QUERY", 400, "Falta qué buscar");
   const params = new URLSearchParams({ key: pixabayApiKey, q, video_type: "film", safesearch: "true", per_page: "200" });
   const data = (await request("Pixabay", `https://pixabay.com/api/videos/?${params}`)) as {
-    hits?: Array<{ id: number; duration: number; user?: string; pageURL: string; videos: Record<string, StockFile> }>;
+    hits?: Array<{ id: number; duration: number; user?: string; tags?: string; videos: Record<string, StockFile & { thumbnail?: string }> }>;
   };
   return (data.hits ?? []).map((hit) => ({
     id: hit.id,
     duration: hit.duration,
     author: hit.user ?? "",
-    page: hit.pageURL,
+    tags: hit.tags ?? "",
+    thumbnail: hit.videos.tiny?.thumbnail ?? Object.values(hit.videos).find((f) => f.thumbnail)?.thumbnail ?? "",
     files: Object.values(hit.videos)
       .filter((f) => f.url)
       .map(({ url, width, height }) => ({ url, width, height })),

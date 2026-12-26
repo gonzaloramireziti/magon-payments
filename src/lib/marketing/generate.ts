@@ -37,7 +37,7 @@ Formato de cada video: una historia o curiosidad real contada por una voz en off
 Campos:
 - highlight: la palabra o frase corta más importante de la escena, copiada tal cual de text.
 - cardTitle y cardSubtitle: un cartel para mostrar un lugar, un año o una cifra; usalo en dos o tres escenas y dejá los dos vacíos en el resto.
-- footage: en inglés, qué se ve en pantalla, en 2 a 5 palabras, algo que exista en un banco de videos genérico.
+- footage: en inglés, qué se ve en pantalla, en 1 a 3 palabras: un objeto, un lugar o una acción concreta que abunde en bancos de videos actuales. Sin épocas ("vintage", "1879"), nombres propios ni ideas abstractas. Distinto en cada escena.
 - caption: el texto de la publicación. La historia resumida en frases cortas, separadas por líneas en blanco, y una pregunta final para comentar. Sin hashtags adentro.
 - hashtags: entre 3 y 5, sin el numeral.
 - facts: cada dato verificable que afirma el guion (fechas, cifras, nombres, hechos), uno por elemento, para comprobarlo antes de producir el video.

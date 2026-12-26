@@ -3,6 +3,7 @@ import path from "node:path";
 import { createCanvas, GlobalFonts, loadImage, type Canvas } from "@napi-rs/canvas";
 import { INTER_SEMIBOLD_TTF_BASE64 } from "@/lib/billing/interFonts";
 import type { Word } from "@/lib/marketing/video/captions";
+import type { Clip } from "@/lib/marketing/video/stock";
 
 export const W = 1080;
 export const H = 1920;
@@ -139,4 +140,37 @@ export async function endCard() {
   ctx.font = font(42);
   ctx.fillText("magonsoftware.com", W / 2, 1080);
   return png(canvas);
+}
+
+/** Tira numerada con las opciones de una escena, recortadas como se van a ver en el video. */
+export async function optionSheet(clips: Clip[]): Promise<{ image: Buffer; shown: Clip[] }> {
+  const w = 252;
+  const h = 448;
+  const loaded = await Promise.all(
+    clips.map(async (clip) => {
+      try {
+        const response = await fetch(clip.thumbnail, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+        if (!response.ok) return null;
+        return { clip, image: await loadImage(Buffer.from(await response.arrayBuffer())) };
+      } catch {
+        return null; // sin miniatura no se puede elegir mirándola
+      }
+    })
+  );
+  const ready = loaded.filter((item) => item !== null);
+  const canvas = createCanvas(Math.max(1, ready.length) * w, h);
+  const ctx = canvas.getContext("2d");
+  ready.forEach(({ image }, i) => {
+    const scale = Math.max(w / image.width, h / image.height);
+    const cropW = w / scale;
+    const cropH = h / scale;
+    ctx.drawImage(image, (image.width - cropW) / 2, (image.height - cropH) / 2, cropW, cropH, i * w, 0, w - 6, h);
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(i * w, 0, 54, 54);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = font(36);
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(i + 1), i * w + 16, 28);
+  });
+  return { image: canvas.toBuffer("image/jpeg"), shown: ready.map((item) => item.clip) };
 }

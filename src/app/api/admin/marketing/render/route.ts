@@ -14,7 +14,7 @@ export async function POST(request: NextRequest) {
   if (actor instanceof Response) return actor;
   try {
     const { id } = await readJson(request);
-    return okJson({ idea: await produceVideo(id) });
+    return okJson({ idea: await produceVideo(actor, id) });
   } catch (error) {
     return routeError("marketing/render", "022", error);
   }

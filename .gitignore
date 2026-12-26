@@ -16,3 +16,6 @@ Thumbs.db
 *.tsbuildinfo
 next-env.d.ts
 *.tgz
+
+# Trabajo de la skill crear-video
+/videos/

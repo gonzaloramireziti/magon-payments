@@ -50,6 +50,7 @@ import {
   IconUserSearch,
   IconRadar,
   IconFileDollar,
+  IconMovie,
 } from "@tabler/icons-react";
 import { Brand } from "./Brand";
 import { Board, applyLocal, type TicketChanges } from "./board/Board";
@@ -82,6 +83,7 @@ import { SalesSection } from "./sections/Sales";
 import { ProspectsSection } from "./sections/Prospects";
 import { ProspectFinderSection } from "./sections/ProspectFinder";
 import { QuotesSection } from "./sections/Quotes";
+import { MarketingSection } from "./sections/Marketing";
 import { HeaderTimer } from "./sections/TimeWidgets";
 import { refreshTimer, useAutoTimer } from "./lib/time";
 import { roleLabel, type Permission } from "@/lib/admin/roles";
@@ -101,6 +103,7 @@ type SectionId =
   | "buscador"
   | "ventas"
   | "presupuestos"
+  | "marketing"
   | "cobros"
   | "costos"
   | "infraestructura"
@@ -120,6 +123,7 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; icon: typeof IconH
   { id: "buscador", label: "Buscador de prospectos", icon: IconRadar, permission: "manage" },
   { id: "ventas", label: "Ventas", icon: IconTargetArrow, permission: "manage" },
   { id: "presupuestos", label: "Presupuestos", icon: IconFileDollar, permission: "manage" },
+  { id: "marketing", label: "Marketing", icon: IconMovie, permission: "manage" },
   { id: "cobros", label: "Cobros", icon: IconCash, permission: "finance" },
   { id: "costos", label: "Costos", icon: IconReceipt2, permission: "finance" },
   { id: "infraestructura", label: "Infraestructura", icon: IconServer, permission: "manage" },
@@ -620,6 +624,7 @@ export function AdminApp({ me }: { me: Me }) {
         {section === "prospectos" && allowed("prospectos") && <ProspectsSection clients={clients} />}
         {section === "buscador" && allowed("buscador") && <ProspectFinderSection onOpenProspects={() => go("prospectos")} />}
         {section === "ventas" && allowed("ventas") && <SalesSection users={users} onClientCreated={loadClients} />}
+        {section === "marketing" && allowed("marketing") && <MarketingSection />}
         {section === "presupuestos" && allowed("presupuestos") && <QuotesSection clients={clients} />}
         {section === "tablero" && (
           <Board

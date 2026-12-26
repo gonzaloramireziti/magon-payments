@@ -66,6 +66,12 @@ npm run dev                  # http://localhost:3000
 > Para la conversación con el cliente en los tickets, ejecutá `supabase/migrations/013_client_conversation.sql`:
 > agrega el estado «Esperando al cliente» y los mensajes que ve y responde el cliente desde «Mis reportes».
 
+> Para la sección Marketing (videos cortos para Instagram), ejecutá `supabase/migrations/022_marketing.sql`:
+> crea `marketing_ideas` y el bucket público `marketing-videos`. Las ideas se generan en el panel con la API key
+> de Anthropic de cada usuario; los videos se arman con la skill `/crear-video` de Claude Code (claves en
+> `.claude/skills/crear-video/.env`) y se aprueban en Marketing → Listos. Para publicar desde ahí hacen falta
+> `INSTAGRAM_USER_ID` e `INSTAGRAM_ACCESS_TOKEN` en el servidor (ver `.env.example`).
+
 > Para la sección Infraestructura (vencimientos y monitoreo de caídas), ejecutá
 > `supabase/migrations/014_infra.sql`. El monitoreo corre desde el workflow `.github/workflows/uptime.yml`
 > cada 10 minutos: cargá en el repo los secretos de Actions `MAGON_URL` (URL del panel) y `CRON_SECRET`.

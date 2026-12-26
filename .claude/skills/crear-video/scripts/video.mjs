@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { estimateTimes, groupWords, splitWords, timeGroups } from "./captions.mjs";
+import { searchClip } from "./stock.mjs";
 
 const SKILL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = path.resolve(SKILL, "../../..");
@@ -74,22 +75,6 @@ async function contactSheet(shots, output) {
 
 // ---------------------------------------------------------------- tomas
 
-async function searchClip(query, used) {
-  const url = new URL("https://api.pexels.com/v1/videos/search");
-  url.search = new URLSearchParams({ query, orientation: "portrait", size: "medium", per_page: "30" }).toString();
-  const response = await fetch(url, { headers: { authorization: env("PEXELS_API_KEY") } });
-  if (!response.ok) throw new Error(`Pexels respondió ${response.status}`);
-  const { videos } = await response.json();
-  for (const video of videos ?? []) {
-    if (used.has(video.id) || video.duration < 4) continue;
-    const file = video.video_files
-      .filter((f) => f.file_type === "video/mp4" && f.height > f.width && f.height >= 1280 && f.height <= 2200)
-      .sort((a, b) => Math.abs(a.height - 1920) - Math.abs(b.height - 1920))[0];
-    if (file) return { id: video.id, link: file.link, author: video.user?.name ?? "", page: video.url, query };
-  }
-  return null;
-}
-
 async function footage() {
   const dir = dirOf(id);
   const idea = loadIdea(dir);
@@ -103,13 +88,14 @@ async function footage() {
   if (only !== null && !idea.scenes[only - 1]) throw new Error(`No hay escena ${options.escena}`);
   if (options.buscar && only === null) throw new Error("--buscar va junto con --escena");
 
+  const stock = { key: env("PIXABAY_API_KEY"), cacheDir: path.join(ROOT, "videos", "busquedas") };
   const missing = [];
   for (const [index, scene] of idea.scenes.entries()) {
     const n = index + 1;
     const file = path.join(clips, `${n}.mp4`);
     if (only !== null ? n !== only : existsSync(file)) continue;
     const query = options.buscar ?? scene.footage;
-    const found = query ? await searchClip(query, used) : null;
+    const found = query ? await searchClip(query, used, stock) : null;
     if (!found) {
       missing.push(`${n} («${query}»)`);
       continue;
@@ -118,9 +104,9 @@ async function footage() {
     if (!response.ok) throw new Error(`No se pudo bajar la toma ${n}: ${response.status}`);
     writeFileSync(file, Buffer.from(await response.arrayBuffer()));
     used.add(found.id);
-    list.scenes[n] = { id: found.id, author: found.author, page: found.page, query: found.query };
+    list.scenes[n] = { id: found.id, author: found.author, page: found.page, query };
     writeJson(listFile, { scenes: list.scenes, used: [...used] });
-    console.log(`Escena ${n}: ${found.query} — ${found.author}`);
+    console.log(`Escena ${n}: ${query} — ${found.author}${found.vertical ? "" : " (horizontal, se recorta al centro)"}`);
   }
   if (missing.length) throw new Error(`Sin resultados para la escena ${missing.join(", ")}. Probá con --escena y --buscar.`);
   await contactSheet(idea.scenes.map((_, i) => ({ file: path.join(clips, `${i + 1}.mp4`), at: 1 })), path.join(dir, "hoja.jpg"));
@@ -250,7 +236,7 @@ function creditsOf(dir, scenes) {
   if (!existsSync(file)) return "";
   const list = readJson(file).scenes;
   const authors = [...new Set(scenes.map((_, i) => list[i + 1]?.author).filter(Boolean))];
-  return authors.length ? `Tomas: ${authors.join(", ")} (Pexels)` : "";
+  return authors.length ? `Tomas: ${authors.join(", ")} (Pixabay)` : "";
 }
 
 const content = ({ title, scenes, caption, hashtags, facts }) => ({ title, scenes, caption, hashtags, facts });

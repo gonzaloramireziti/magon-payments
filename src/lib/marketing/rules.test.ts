@@ -18,7 +18,7 @@ describe("ideas de marketing", () => {
     expect(() => parseIdea({ ...base, caption: "a".repeat(MAX_CAPTION) })).toThrow("caracteres");
   });
   it("arma el texto que se publica", () => {
-    expect(fullCaption({ caption: "Hola", hashtags: ["a", "b"], credits: "Tomas: X (Pexels)" })).toBe("Hola\n\n#a #b\n\nTomas: X (Pexels)");
+    expect(fullCaption({ caption: "Hola", hashtags: ["a", "b"], credits: "Tomas: X (Pixabay)" })).toBe("Hola\n\n#a #b\n\nTomas: X (Pixabay)");
     expect(fullCaption({ caption: "Hola", hashtags: [], credits: null })).toBe("Hola");
   });
   it("no deja publicar ni marcar listo a mano", () => {

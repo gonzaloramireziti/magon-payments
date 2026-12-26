@@ -21,7 +21,7 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { IconBrandInstagram, IconPlus, IconSparkles, IconTrash } from "@tabler/icons-react";
+import { IconBrandInstagram, IconMovie, IconPlus, IconSparkles, IconTrash } from "@tabler/icons-react";
 import { fullCaption, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, type Idea, type IdeaContent, type IdeaStatus, type Scene } from "@/lib/marketing/rules";
 import type { MarketingSetup } from "@/lib/marketing/media";
 import { api, notifyError, notifyOk } from "../lib/api";
@@ -30,7 +30,7 @@ const ENDPOINT = "/api/admin/marketing";
 
 const TABS: Array<{ value: string; label: string; statuses: IdeaStatus[]; empty: string }> = [
   { value: "ideas", label: "Ideas", statuses: ["idea"], empty: "No hay ideas nuevas. Generá algunas o escribí una." },
-  { value: "producir", label: "Para producir", statuses: ["selected"], empty: "Elegí una idea para que pase a esta lista." },
+  { value: "producir", label: "Para producir", statuses: ["selected"], empty: "Las ideas elegidas quedan acá mientras se arma el video." },
   { value: "listos", label: "Listos", statuses: ["ready", "publishing"], empty: "Los videos terminados aparecen acá para que los apruebes." },
   { value: "publicados", label: "Publicados", statuses: ["published"], empty: "Todavía no publicaste ningún video." },
   { value: "descartados", label: "Descartados", statuses: ["discarded"], empty: "No hay ideas descartadas." },
@@ -43,7 +43,7 @@ function words(scenes: Scene[]): number {
   return scenes.reduce((n, s) => n + s.text.split(/\s+/).filter(Boolean).length, 0);
 }
 
-/** Ideas de videos cortos: se generan con Claude, se producen con la skill crear-video y se aprueban acá. */
+/** Ideas de videos cortos: se generan con Claude, se arma el video en el servidor y se aprueban acá. */
 export function MarketingSection() {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   const [setup, setSetup] = useState<MarketingSetup | null>(null);
@@ -55,6 +55,7 @@ export function MarketingSection() {
   const [editing, setEditing] = useState<{ id: string | null; content: IdeaContent } | null>(null);
   const [approving, setApproving] = useState<Idea | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [rendering, setRendering] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     try {
@@ -122,6 +123,25 @@ export function MarketingSection() {
   const move = (idea: Idea, status: IdeaStatus) =>
     run(idea.id, async () => replace((await api<{ idea: Idea }>(ENDPOINT, { method: "PATCH", json: { id: idea.id, status } })).idea));
 
+  /** Arma el video en el servidor. Se puede seguir usando el panel mientras tanto. */
+  async function render(idea: Idea) {
+    setRendering((ids) => [...ids, idea.id]);
+    try {
+      if (idea.status === "idea") {
+        replace((await api<{ idea: Idea }>(ENDPOINT, { method: "PATCH", json: { id: idea.id, status: "selected" } })).idea);
+        setTab("producir");
+      }
+      replace((await api<{ idea: Idea }>(`${ENDPOINT}/render`, { method: "POST", json: { id: idea.id } })).idea);
+      setTab("listos");
+      notifyOk(`El video de «${idea.title}» está listo para revisar`);
+    } catch (err) {
+      notifyError(err);
+      void load();
+    } finally {
+      setRendering((ids) => ids.filter((id) => id !== idea.id));
+    }
+  }
+
   const remove = (idea: Idea) => {
     if (!window.confirm(`¿Borrar «${idea.title}»? No se puede deshacer.`)) return;
     void run(idea.id, async () => {
@@ -148,6 +168,7 @@ export function MarketingSection() {
         !setup.instagram && "INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN, para publicar.",
       ].filter((item): item is string => Boolean(item))
     : [];
+  const locked = (idea: Idea) => busy === idea.id || rendering.includes(idea.id);
   const current = TABS.find((t) => t.value === tab)!;
   const visible = (ideas ?? []).filter((i) => current.statuses.includes(i.status));
   const total = (statuses: IdeaStatus[]) => (ideas ?? []).filter((i) => statuses.includes(i.status)).length;
@@ -213,11 +234,6 @@ export function MarketingSection() {
         data={TABS.map((t) => ({ value: t.value, label: total(t.statuses) ? `${t.label} (${total(t.statuses)})` : t.label }))}
       />
 
-      {tab === "producir" && visible.length > 0 && (
-        <Alert color="gray">
-          Para armar los videos, abrí Claude Code en el proyecto magon-payments y escribí <b>/crear-video</b>. Cuando termina, el video aparece en «Listos».
-        </Alert>
-      )}
 
       {ideas === null && <Loader size="sm" />}
       {ideas !== null && !error && visible.length === 0 && (
@@ -273,35 +289,44 @@ export function MarketingSection() {
               </>
             )}
 
-            {idea.lastError && (
+            {rendering.includes(idea.id) && (
+              <Group gap="xs" mt="sm" wrap="nowrap">
+                <Loader size="xs" />
+                <Text size="sm" c="dimmed">
+                  Armando el video. Tarda uno o dos minutos; podés seguir usando el panel.
+                </Text>
+              </Group>
+            )}
+
+            {idea.lastError && !rendering.includes(idea.id) && (
               <Alert color="red" mt="sm" py="xs">
                 {idea.lastError}
               </Alert>
             )}
 
             <Group gap="xs" mt="md">
-              {idea.status === "idea" && (
-                <Button size="xs" loading={busy === idea.id} onClick={() => void move(idea, "selected")}>
-                  Producir
+              {(idea.status === "idea" || idea.status === "selected") && (
+                <Button size="xs" leftSection={<IconMovie size={14} />} disabled={!setup?.footage || locked(idea)} onClick={() => void render(idea)}>
+                  Crear video
                 </Button>
               )}
               {idea.status === "selected" && (
-                <Button size="xs" variant="default" disabled={busy === idea.id} onClick={() => void move(idea, "idea")}>
+                <Button size="xs" variant="default" disabled={locked(idea)} onClick={() => void move(idea, "idea")}>
                   Volver a ideas
                 </Button>
               )}
               {idea.status === "ready" && (
                 <>
-                  <Button size="xs" leftSection={<IconBrandInstagram size={14} />} disabled={!setup?.instagram || busy === idea.id} onClick={() => setApproving(idea)}>
+                  <Button size="xs" leftSection={<IconBrandInstagram size={14} />} disabled={!setup?.instagram || locked(idea)} onClick={() => setApproving(idea)}>
                     Aprobar y publicar
                   </Button>
-                  <Button size="xs" variant="default" disabled={busy === idea.id} onClick={() => void move(idea, "selected")}>
-                    Rehacer
+                  <Button size="xs" variant="default" disabled={!setup?.footage || locked(idea)} onClick={() => void render(idea)}>
+                    Crear otra versión
                   </Button>
                 </>
               )}
               {idea.status === "discarded" && (
-                <Button size="xs" variant="default" disabled={busy === idea.id} onClick={() => void move(idea, "idea")}>
+                <Button size="xs" variant="default" disabled={locked(idea)} onClick={() => void move(idea, "idea")}>
                   Recuperar
                 </Button>
               )}
@@ -312,16 +337,16 @@ export function MarketingSection() {
               )}
               {(idea.status === "idea" || idea.status === "selected" || idea.status === "ready") && (
                 <>
-                  <Button size="xs" variant="subtle" onClick={() => setEditing({ id: idea.id, content: idea })}>
+                  <Button size="xs" variant="subtle" disabled={locked(idea)} onClick={() => setEditing({ id: idea.id, content: idea })}>
                     Editar
                   </Button>
-                  <Button size="xs" variant="subtle" color="gray" disabled={busy === idea.id} onClick={() => void move(idea, "discarded")}>
+                  <Button size="xs" variant="subtle" color="gray" disabled={locked(idea)} onClick={() => void move(idea, "discarded")}>
                     Descartar
                   </Button>
                 </>
               )}
               {idea.status === "discarded" && (
-                <ActionIcon variant="subtle" color="gray" disabled={busy === idea.id} onClick={() => remove(idea)} aria-label="Borrar idea">
+                <ActionIcon variant="subtle" color="gray" disabled={locked(idea)} onClick={() => remove(idea)} aria-label="Borrar idea">
                   <IconTrash size={16} />
                 </ActionIcon>
               )}

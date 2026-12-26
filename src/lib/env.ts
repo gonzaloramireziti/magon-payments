@@ -75,7 +75,7 @@ export const prospectFinder = {
   demoBaseUrl: (process.env.PROSPECT_DEMO_BASE_URL ?? "").trim() || appUrl,
 };
 
-// Marketing: tomas de archivo y voz de los videos que arma la skill crear-video.
+// Marketing: tomas de archivo y voz de los videos.
 export const pixabayApiKey = (process.env.PIXABAY_API_KEY ?? "").trim();
 export const elevenlabs = {
   apiKey: (process.env.ELEVENLABS_API_KEY ?? "").trim(),

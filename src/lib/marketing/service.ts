@@ -144,30 +144,35 @@ function assertProducible(row: Row) {
   }
 }
 
-/** URL firmada para subir el video directo al almacenamiento (Vercel no acepta archivos grandes). */
-export async function uploadUrl(id: unknown): Promise<{ url: string; path: string }> {
+/** Idea lista para armar su video; `remake` si ya tuvo uno. */
+export async function producible(id: unknown): Promise<{ idea: Idea; remake: boolean }> {
   const row = await load(id);
   assertProducible(row);
-  const { data, error } = await getSupabaseAdmin().storage.from(BUCKET).createSignedUploadUrl(`${row.id}/${crypto.randomUUID()}.mp4`);
-  if (error) throw error;
-  return { url: data.signedUrl, path: data.path };
+  return { idea: toIdea(row), remake: row.video_path !== null };
 }
 
-export async function attachVideo(body: Record<string, unknown>): Promise<Idea> {
-  const row = await load(body.id);
-  assertProducible(row);
-  const path = typeof body.path === "string" ? body.path : "";
-  const file = path.slice(row.id.length + 1);
-  if (!path.startsWith(`${row.id}/`) || !/^[0-9a-f-]{36}\.mp4$/.test(file)) {
-    throw new MarketingError("INVALID_PATH", 400, "El video no corresponde a esta idea");
-  }
-  const { data, error } = await getSupabaseAdmin().storage.from(BUCKET).list(row.id, { search: file });
+export async function noteError(id: string, message: string): Promise<void> {
+  const { error } = await table().update({ last_error: message }).eq("id", id).in("status", ["selected", "ready"]);
   if (error) throw error;
-  if (!data?.length) throw new MarketingError("MISSING_VIDEO", 400, "El video todavía no se subió");
-  const credits = typeof body.credits === "string" ? body.credits.trim().slice(0, 500) || null : null;
+}
+
+/** Guarda el video terminado, reemplaza al anterior y deja la idea lista para aprobar. */
+export async function storeVideo(id: string, video: Buffer, credits: string | null): Promise<Idea> {
+  const row = await load(id);
+  assertProducible(row);
   checkCaption({ ...row, credits });
-  const idea = await change(row.id, row.status, { status: "ready", video_path: path, credits, last_error: null });
-  if (row.video_path && row.video_path !== path) await getSupabaseAdmin().storage.from(BUCKET).remove([row.video_path]);
+  const files = getSupabaseAdmin().storage.from(BUCKET);
+  const path = `${row.id}/${crypto.randomUUID()}.mp4`;
+  const { error } = await files.upload(path, video, { contentType: "video/mp4" });
+  if (error) throw error;
+  let idea: Idea;
+  try {
+    idea = await change(row.id, row.status, { status: "ready", video_path: path, credits, last_error: null });
+  } catch (error) {
+    await files.remove([path]);
+    throw error;
+  }
+  if (row.video_path) await files.remove([row.video_path]);
   return idea;
 }
 

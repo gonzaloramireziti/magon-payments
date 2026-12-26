@@ -68,8 +68,8 @@ npm run dev                  # http://localhost:3000
 
 > Para la sección Marketing (videos cortos para Instagram), ejecutá `supabase/migrations/022_marketing.sql`:
 > crea `marketing_ideas` y el bucket público `marketing-videos`. Las ideas se generan en el panel con la API key
-> de Anthropic de cada usuario; los videos se arman con la skill `/crear-video` de Claude Code (URL y clave del panel
-> en `.claude/skills/crear-video/.env`) y se aprueban en Marketing → Listos. En el servidor van las claves de tomas
+> de Anthropic de cada usuario; los videos se arman en el servidor con «Crear video» (o con la skill
+> `/crear-video` de Claude Code, que además comprueba los datos) y se aprueban en Marketing → Listos. En el servidor van las claves de tomas
 > (`PIXABAY_API_KEY`), voz (`ELEVENLABS_*`) y publicación (`INSTAGRAM_*`); Marketing avisa cuáles faltan.
 
 > Para la sección Infraestructura (vencimientos y monitoreo de caídas), ejecutá

@@ -1,6 +1,8 @@
 // Gráfica de Magon sobre el video: degradé, subtítulos, carteles y cierre.
-import { readFileSync } from "node:fs";
-import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
+import path from "node:path";
+import { createCanvas, GlobalFonts, loadImage, type Canvas } from "@napi-rs/canvas";
+import { INTER_SEMIBOLD_TTF_BASE64 } from "@/lib/billing/interFonts";
+import type { Word } from "@/lib/marketing/video/captions";
 
 export const W = 1080;
 export const H = 1920;
@@ -8,16 +10,11 @@ const BRAND = "#6a42dd";
 const INK = "#16121f";
 const FONT = "MagonInter";
 
-/** Usa la misma Inter que las facturas. */
-export function setup(root) {
-  const source = readFileSync(`${root}/src/lib/billing/interFonts.ts`, "utf8");
-  const base64 = /INTER_SEMIBOLD_TTF_BASE64\s*=\s*"([^"]+)"/.exec(source)?.[1];
-  if (!base64) throw new Error("No encontré la fuente en src/lib/billing/interFonts.ts");
-  GlobalFonts.register(Buffer.from(base64, "base64"), FONT);
-}
+// La misma Inter que las facturas.
+GlobalFonts.register(Buffer.from(INTER_SEMIBOLD_TTF_BASE64, "base64"), FONT);
 
-const png = (canvas) => canvas.toBuffer("image/png");
-const font = (size) => `${size}px ${FONT}`;
+const png = (canvas: Canvas) => canvas.toBuffer("image/png");
+const font = (size: number) => `${size}px ${FONT}`;
 
 export function gradient() {
   const canvas = createCanvas(W, H);
@@ -32,7 +29,7 @@ export function gradient() {
 }
 
 /** Subtítulo de un grupo de palabras, centrado y en hasta tres líneas. */
-export function caption(words) {
+export function caption(words: Word[]) {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
   const size = 76;
@@ -41,16 +38,16 @@ export function caption(words) {
   ctx.font = font(size);
   ctx.textBaseline = "middle";
   const space = ctx.measureText(" ").width + 4;
-  const lines = [[]];
+  const lines: Array<Array<Word & { wide: number }>> = [[]];
   let width = 0;
   for (const w of words) {
     const wide = ctx.measureText(w.word).width;
-    if (lines.at(-1).length && width + space + wide > maxWidth) {
+    if (lines.at(-1)!.length && width + space + wide > maxWidth) {
       lines.push([]);
       width = 0;
     }
-    width += (lines.at(-1).length ? space : 0) + wide;
-    lines.at(-1).push({ ...w, wide });
+    width += (lines.at(-1)!.length ? space : 0) + wide;
+    lines.at(-1)!.push({ ...w, wide });
   }
   lines.forEach((line, row) => {
     const total = line.reduce((n, w) => n + w.wide, 0) + space * (line.length - 1);
@@ -82,10 +79,10 @@ export function caption(words) {
   return png(canvas);
 }
 
-export function card(title, subtitle) {
+export function card(title: string, subtitle: string) {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
-  const fit = (value, size) => {
+  const fit = (value: string, size: number) => {
     ctx.font = font(size);
     while (ctx.measureText(value).width > W - 260 && size > 28) ctx.font = font(--size);
     return { size, width: ctx.measureText(value).width };
@@ -117,12 +114,12 @@ export function card(title, subtitle) {
   return png(canvas);
 }
 
-export async function endCard(root) {
+export async function endCard() {
   const canvas = createCanvas(W, H);
   const ctx = canvas.getContext("2d");
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, W, H);
-  const logo = await loadImage(`${root}/public/brand/magon-logo.png`);
+  const logo = await loadImage(path.join(process.cwd(), "public", "brand", "magon-logo.png"));
   const size = 190;
   ctx.font = font(120);
   ctx.textBaseline = "middle";

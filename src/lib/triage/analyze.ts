@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
+import { rateLimitMessage } from "@/lib/integrations/anthropicErrors";
 import { buildTriageMessage, TRIAGE_SYSTEM, type TriageInput, type TriageQuestion } from "@/lib/triage/message";
 
 export const TRIAGE_MODEL = "claude-opus-5-5";
@@ -53,7 +54,7 @@ export async function analyzeTicket(
       throw new TriageError("INVALID_KEY", 400, "Anthropic rechazó tu API key. Revisala en «Mis integraciones».");
     }
     if (error instanceof Anthropic.RateLimitError) {
-      throw new TriageError("RATE_LIMITED", 429, "Anthropic está limitando los pedidos de tu cuenta. Probá en un rato.");
+      throw new TriageError("RATE_LIMITED", 429, rateLimitMessage(error));
     }
     if (error instanceof Anthropic.APIError) {
       throw new TriageError("ANTHROPIC_ERROR", 502, `Anthropic respondió ${error.status ?? "con error"}: ${error.message}`);

@@ -5,12 +5,11 @@ import { unstable_cache } from "next/cache";
 import type { Actor } from "@/lib/admin/access";
 import { anthropicKeyFor } from "@/lib/integrations/service";
 import { marketingSetup, searchFootage, speak } from "@/lib/marketing/media";
-import { isVideoStyle, MarketingError, type Idea, type Scene } from "@/lib/marketing/rules";
-import { checkCaption, noteError, producible, storeVideo } from "@/lib/marketing/service";
+import { MarketingError, type Idea, type Scene } from "@/lib/marketing/rules";
+import { noteError, producible, storeVideo } from "@/lib/marketing/service";
 import { estimateTimes, expandStarts, type Timing } from "@/lib/marketing/video/captions";
-import { generateClips, writePrompts } from "@/lib/marketing/video/generated";
 import { pickClips } from "@/lib/marketing/video/pick";
-import { GAP, renderVideo, type Material } from "@/lib/marketing/video/render";
+import { renderVideo, type Material } from "@/lib/marketing/video/render";
 
 // Pixabay pide guardar cada búsqueda 24 horas en vez de repetirla.
 const search = unstable_cache((query: string) => searchFootage(query), ["marketing-footage-v2"], { revalidate: 24 * 60 * 60 });
@@ -71,40 +70,16 @@ async function fromStock(dir: string, scenes: Scene[], apiKey: string | null, re
   };
 }
 
-const AI_CREDITS = "Imágenes creadas con inteligencia artificial.";
-
-/** Tomas generadas con IA. La voz va primero porque define cuánto dura cada una. */
-async function fromAi(dir: string, scenes: Scene[], apiKey: string | null): Promise<Prepared> {
-  const promptsReady = writePrompts(scenes, apiKey);
-  const voices: Voice[] = [];
-  for (const index of scenes.keys()) voices.push(await record(dir, scenes, index));
-  const urls = await generateClips(scenes, voices.map((voice) => voice.timing.end + GAP), await promptsReady);
-  return {
-    credits: AI_CREDITS,
-    prepare: async (index) => {
-      const clip = path.join(dir, `toma-${index}.mp4`);
-      await download(urls[index], clip);
-      return { clip, ...voices[index] };
-    },
-  };
-}
-
 /** Arma el video de una idea (tomas, voz, subtítulos y cierre) y lo deja listo para aprobar. */
-export async function produceVideo(actor: Actor, id: unknown, rawStyle: unknown = "stock"): Promise<Idea> {
-  if (!isVideoStyle(rawStyle)) throw new MarketingError("INVALID_STYLE", 400, "Estilo de video inválido");
+export async function produceVideo(actor: Actor, id: unknown): Promise<Idea> {
   const { idea, remake } = await producible(id);
-  const setup = marketingSetup();
-  if (rawStyle === "stock" && !setup.footage) throw new MarketingError("PIXABAY_NOT_CONFIGURED", 503, "Falta PIXABAY_API_KEY en el servidor");
-  if (rawStyle === "realistic" && !setup.realistic) throw new MarketingError("FAL_NOT_CONFIGURED", 503, "Falta FAL_KEY en el servidor");
-
-  // Se mira antes de generar: después ya se pagaron las tomas.
-  if (rawStyle === "realistic") checkCaption({ ...idea, credits: AI_CREDITS });
+  if (!marketingSetup().footage) throw new MarketingError("PIXABAY_NOT_CONFIGURED", 503, "Falta PIXABAY_API_KEY en el servidor");
 
   const { scenes } = idea;
   const dir = await mkdtemp(path.join(tmpdir(), "magon-video-"));
   try {
     const apiKey = await apiKeyOf(actor);
-    const { prepare, credits } = rawStyle === "realistic" ? await fromAi(dir, scenes, apiKey) : await fromStock(dir, scenes, apiKey, remake);
+    const { prepare, credits } = await fromStock(dir, scenes, apiKey, remake);
     const { file } = await renderVideo(dir, scenes, prepare);
     return await storeVideo(idea.id, await readFile(file), credits);
   } catch (error) {

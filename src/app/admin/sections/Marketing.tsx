@@ -23,7 +23,7 @@ import {
   Title,
 } from "@mantine/core";
 import { IconBrandInstagram, IconChevronDown, IconMovie, IconPlus, IconSparkles, IconTrash } from "@tabler/icons-react";
-import { ANIMATED_LOOKS, ANIMATION_BUDGET_USD, fullCaption, lookLabel, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, realisticCost, type Idea, type IdeaContent, type IdeaStatus, type Scene, type VideoStyle } from "@/lib/marketing/rules";
+import { ANIMATED_LOOKS, ANIMATION_BUDGET_USD, fullCaption, lookLabel, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, type Idea, type IdeaContent, type IdeaStatus, type Scene } from "@/lib/marketing/rules";
 import type { MarketingSetup } from "@/lib/marketing/media";
 import { api, notifyError, notifyOk } from "../lib/api";
 
@@ -146,11 +146,11 @@ export function MarketingSection() {
   };
 
   /** Arma el video en el servidor. Se puede seguir usando el panel mientras tanto. */
-  async function render(idea: Idea, style: VideoStyle) {
+  async function render(idea: Idea) {
     setRendering((ids) => [...ids, idea.id]);
     try {
       await select(idea);
-      replace((await api<{ idea: Idea }>(`${ENDPOINT}/render`, { method: "POST", json: { id: idea.id, style } })).idea);
+      replace((await api<{ idea: Idea }>(`${ENDPOINT}/render`, { method: "POST", json: { id: idea.id } })).idea);
       setTab("listos");
       notifyOk(`El video de «${idea.title}» está listo para revisar`);
     } catch (err) {
@@ -183,7 +183,6 @@ export function MarketingSection() {
   const missing = setup
     ? [
         !setup.footage && "PIXABAY_API_KEY, para buscar las tomas de los videos.",
-        !setup.realistic && "FAL_KEY (de fal.ai), para los videos realistas con IA.",
         !setup.voice && "ELEVENLABS_API_KEY y ELEVENLABS_VOICE_ID, para la voz. Sin esto salen solo con subtítulos.",
         !setup.instagram && "INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN, para publicar.",
       ].filter((item): item is string => Boolean(item))
@@ -313,7 +312,7 @@ export function MarketingSection() {
               <Group gap="xs" mt="sm" wrap="nowrap">
                 <Loader size="xs" />
                 <Text size="sm" c="dimmed">
-                  Armando el video. Con tomas de archivo tarda uno o dos minutos; el realista puede llegar a diez. Podés seguir usando el panel.
+                  Armando el video. Tarda uno o dos minutos. Podés seguir usando el panel.
                 </Text>
               </Group>
             )}
@@ -343,9 +342,8 @@ export function MarketingSection() {
                   label="Crear video"
                   primary={true}
                   setup={setup}
-                  cost={realisticCost(idea.scenes)}
                   disabled={locked(idea)}
-                  onPick={(style) => void render(idea, style)}
+                  onStock={() => void render(idea)}
                   onAnimate={() => setAnimating(idea)}
                 />
               )}
@@ -363,9 +361,8 @@ export function MarketingSection() {
                   label="Crear otra versión"
                   primary={false}
                   setup={setup}
-                  cost={realisticCost(idea.scenes)}
                   disabled={locked(idea)}
-                  onPick={(style) => void render(idea, style)}
+                  onStock={() => void render(idea)}
                   onAnimate={() => setAnimating(idea)}
                 />
                 </>
@@ -481,17 +478,15 @@ function CreateMenu({
   label,
   primary,
   setup,
-  cost,
   disabled,
-  onPick,
+  onStock,
   onAnimate,
 }: {
   label: string;
   primary: boolean;
   setup: MarketingSetup | null;
-  cost: number;
   disabled: boolean;
-  onPick: (style: VideoStyle) => void;
+  onStock: () => void;
   onAnimate: () => void;
 }) {
   return (
@@ -502,16 +497,10 @@ function CreateMenu({
         </Button>
       </Menu.Target>
       <Menu.Dropdown>
-        <Menu.Item disabled={!setup?.footage} onClick={() => onPick("stock")}>
-          Con tomas de archivo
+        <Menu.Item disabled={!setup?.footage} onClick={onStock}>
+          Realista
           <Text size="xs" c="dimmed">
-            {setup?.footage ? "Videos de Pixabay, sin costo por toma" : "Falta PIXABAY_API_KEY"}
-          </Text>
-        </Menu.Item>
-        <Menu.Item disabled={!setup?.realistic} onClick={() => onPick("realistic")}>
-          Realista con IA
-          <Text size="xs" c="dimmed">
-            {setup?.realistic ? `Tomas generadas para el guion, unos USD ${cost.toFixed(2)} en fal.ai` : "Falta FAL_KEY"}
+            {setup?.footage ? "Con videos reales de Pixabay, sin costo por toma" : "Falta PIXABAY_API_KEY"}
           </Text>
         </Menu.Item>
         <Menu.Item disabled={!setup?.animated} onClick={onAnimate}>

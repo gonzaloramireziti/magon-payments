@@ -60,11 +60,12 @@ test("sin Claude no repite tomas entre escenas y avisa cuál quedó sin ninguna"
   expect(ids(picked)).toEqual([1, 2, undefined]);
 });
 
-test("Claude elige mirando y, si nada sirve, se busca de nuevo", async () => {
+test("si Claude rechaza todas, queda una de la última búsqueda y no una ya rechazada", async () => {
   const thumb = createCanvas(64, 36).toBuffer("image/png");
   const answers = [
-    [{ scene: 1, option: 2, query: "" }, { scene: 2, option: 0, query: "counting money" }],
-    [{ scene: 2, option: 1, query: "" }],
+    [{ scene: 1, option: 2, queries: [] }, { scene: 2, option: 0, queries: ["counting money", "coins"] }],
+    [{ scene: 2, option: 0, queries: ["shop"] }],
+    [{ scene: 2, option: 0, queries: [] }],
   ];
   let images = 0;
   vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
@@ -77,13 +78,14 @@ test("Claude elige mirando y, si nada sirve, se busca de nuevo", async () => {
   const searched: string[] = [];
   const search = async (q: string) => {
     searched.push(q);
-    return q === "counting money" ? [withThumb(video(9, "money"))] : [withThumb(video(1, q)), withThumb(video(2, q))];
+    if (q === "shop") return [withThumb(video(9, "money")), withThumb(video(7, "shop"))];
+    return q === "counting money" ? [withThumb(video(9, "money"))] : q === "coins" ? [withThumb(video(8, "coins"))] : [withThumb(video(1, q)), withThumb(video(2, q))];
   };
   const picked = await pickClips([scene("a", "register"), scene("b", "sales")], { search, apiKey: "k", remake: false });
   vi.unstubAllGlobals();
-  expect(ids(picked)).toEqual([2, 9]);
-  expect(searched).toContain("counting money");
-  expect(images).toBe(3);
+  expect(ids(picked)).toEqual([2, 7]);
+  expect(searched).toEqual(expect.arrayContaining(["counting money", "coins", "shop"]));
+  expect(images).toBe(4);
 });
 
 test("acorta la búsqueda sacando adjetivos", () => {

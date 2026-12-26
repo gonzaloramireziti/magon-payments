@@ -6,11 +6,11 @@ import type { Scene } from "@/lib/marketing/rules";
 import { groupWords, splitWords, timeGroups, type Timing } from "@/lib/marketing/video/captions";
 import { caption, card, endCard, gradient, H, W } from "@/lib/marketing/video/draw";
 
-const FPS = 30;
-const RATE = 48_000;
+export const FPS = 30;
+export const RATE = 48_000;
 const END_SECONDS = 2;
 /** Silencio entre escenas. */
-const GAP = 0.25;
+export const GAP = 0.25;
 /** Una escena tarda segundos: más que esto es que ffmpeg se colgó. */
 const STEP_TIMEOUT_MS = 90_000;
 const VIDEO = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-maxrate", "12M", "-bufsize", "24M", "-pix_fmt", "yuv420p", "-r", String(FPS)];
@@ -19,7 +19,7 @@ const SILENCE = ["-f", "lavfi", "-i", `anullsrc=r=${RATE}:cl=stereo`];
 /** Toma y voz de una escena, ya en disco. */
 export type Material = { clip: string; audio: string | null; timing: Timing };
 
-async function ffmpeg(args: string[]): Promise<void> {
+export async function ffmpeg(args: string[]): Promise<void> {
   if (!ffmpegPath) throw new Error("ffmpeg no está instalado");
   const binary = ffmpegPath;
   await new Promise<void>((resolve, reject) => {
@@ -36,7 +36,7 @@ const outputs = (video: string, audio: string, frames: number, part: string) => 
   ...["-map", video, "-t", String(frames / FPS), "-frames:v", String(frames), ...VIDEO, `${part}.mp4`],
   ...["-map", audio, "-t", String(frames / FPS), "-c:a", "pcm_s16le", `${part}.wav`],
 ];
-const exactAudio = (input: number, frames: number) =>
+export const exactAudio = (input: number, frames: number) =>
   `[${input}:a]aresample=${RATE},aformat=channel_layouts=stereo,apad,atrim=end_sample=${(frames * RATE) / FPS}[a]`;
 
 /** Arma el video en `dir`. `prepare` se pide de a una escena, mientras se codifica la anterior. */

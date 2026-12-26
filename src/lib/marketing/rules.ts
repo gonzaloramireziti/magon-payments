@@ -26,7 +26,47 @@ export type Idea = IdeaContent & {
   approvedBy: string | null;
   lastError: string | null;
   createdAt: string;
+  /** Video animado en curso. */
+  animation: { look: string; startedAt: string } | null;
 };
+
+/** De dónde salen las imágenes: banco de tomas o generadas con IA. */
+export type VideoStyle = "stock" | "realistic";
+export const isVideoStyle = (value: unknown): value is VideoStyle => value === "stock" || value === "realistic";
+
+/** Generador de los videos realistas. Precio por segundo sin sonido, según fal.ai (diciembre de 2026). */
+export const AI_CLIP = { endpoint: "fal-ai/kling-video/v3/standard/text-to-video", usdPerSecond: 0.084, min: 3, max: 15 };
+
+/** Segundos que se piden para cubrir una escena: enteros y dentro de lo que acepta el generador. */
+export const clipSeconds = (seconds: number) => Math.min(AI_CLIP.max, Math.max(AI_CLIP.min, Math.ceil(seconds)));
+
+/** Costo aproximado en dólares de generar las tomas; la voz dice unas 2,6 palabras por segundo. */
+export function realisticCost(scenes: Scene[]): number {
+  const seconds = scenes.reduce((n, s) => n + clipSeconds(s.text.split(/\s+/).filter(Boolean).length / 2.6 + 0.25), 0);
+  return seconds * AI_CLIP.usdPerSecond;
+}
+
+/** Estilos de dibujo de los videos animados. El id es la carpeta del estilo en el motor. */
+export const ANIMATED_LOOKS = [
+  { value: "infografia-flat", label: "Infografía plana", hint: "Cifras, comparaciones y procesos cortos" },
+  { value: "isometrico", label: "Mundo isométrico", hint: "Cómo funciona un negocio o un servicio" },
+  { value: "papel", label: "Papel recortado", hint: "Curiosidades y cosas de todos los días" },
+  { value: "collage-editorial", label: "Collage editorial", hint: "De dónde sale algo y por qué cambió" },
+  { value: "hq", label: "Cómic", hint: "Anécdotas con un personaje y una sorpresa" },
+  { value: "pop-art", label: "Pop art", hint: "Inventos por accidente y objetos con historia" },
+  { value: "scrapbook", label: "Álbum de recortes", hint: "Una historia contada por sus momentos" },
+  { value: "retro", label: "Videojuego retro", hint: "Un problema y quien lo resuelve" },
+  { value: "pizarra-blanca", label: "Pizarra blanca", hint: "Consejos y explicaciones paso a paso" },
+  { value: "caderno", label: "Cuaderno garabateado", hint: "Trucos, hábitos y humor" },
+  { value: "plano-tecnico", label: "Plano técnico", hint: "Cómo es algo por dentro" },
+  { value: "numeros", label: "Números que crecen", hint: "Una cifra que sorprende" },
+  { value: "texto-cinetico", label: "Texto en movimiento", hint: "Frases que valen por sí mismas" },
+  { value: "art-deco", label: "Art Déco", hint: "Récords, lujo y épocas doradas" },
+];
+export const lookLabel = (look: string) => ANIMATED_LOOKS.find((l) => l.value === look)?.label ?? look;
+
+/** Tope de gasto en Claude por video animado, en dólares. */
+export const ANIMATION_BUDGET_USD = 8;
 
 export const MAX_SCENES = 12;
 export const MAX_HASHTAGS = 30;

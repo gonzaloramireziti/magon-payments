@@ -1,14 +1,18 @@
-import { elevenlabs, pixabayApiKey } from "@/lib/env";
+import { elevenlabs, falKey, pixabayApiKey } from "@/lib/env";
 import { instagramConfigured } from "@/lib/marketing/instagram";
 import { MarketingError } from "@/lib/marketing/rules";
 
 /** Tomas de archivo (Pixabay) y voz (ElevenLabs) de los videos. */
-export type MarketingSetup = { footage: boolean; voice: string | null; instagram: boolean };
+export type MarketingSetup = { footage: boolean; realistic: boolean; animated: boolean; voice: string | null; instagram: boolean };
 
 export function marketingSetup(): MarketingSetup {
+  const voice = elevenlabs.apiKey && elevenlabs.voiceId ? elevenlabs.voiceId : null;
   return {
     footage: Boolean(pixabayApiKey),
-    voice: elevenlabs.apiKey && elevenlabs.voiceId ? elevenlabs.voiceId : null,
+    realistic: Boolean(falKey),
+    // El dibujo se sincroniza con la voz: sin voz no hay animado.
+    animated: Boolean(voice),
+    voice,
     instagram: instagramConfigured(),
   };
 }

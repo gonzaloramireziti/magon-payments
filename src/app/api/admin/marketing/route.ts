@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { requireActor } from "@/lib/admin/access";
 import { getAdminSession } from "@/lib/admin/auth";
 import { errorJson, okJson } from "@/lib/http";
+import { advanceAnimation, cancelAnimation } from "@/lib/marketing/animate";
 import { marketingSetup } from "@/lib/marketing/media";
 import {
   advancePublishing,
@@ -36,7 +37,7 @@ export async function GET(request: NextRequest) {
 
 // POST { action, ... }:
 //   generate { topic?, count? } · create { title, scenes, caption, hashtags, facts }
-//   publish { id } · advance { id }. El video se arma en ./render.
+//   publish { id } · advance { id } (publicación o animación en curso) · cancelAnimation { id }. El video se arma en ./render.
 export async function POST(request: NextRequest) {
   const actor = await requireActor(request, "manage");
   if (actor instanceof Response) return actor;
@@ -52,7 +53,9 @@ export async function POST(request: NextRequest) {
         if (!getAdminSession(request)) return errorJson("La publicación se aprueba desde el panel", 403, "NEEDS_PERSON");
         return okJson({ idea: await approveAndPublish(actor, body.id) });
       case "advance":
-        return okJson({ idea: await advancePublishing(body.id) });
+        return okJson({ idea: (await advanceAnimation(body.id)) ?? (await advancePublishing(body.id)) });
+      case "cancelAnimation":
+        return okJson({ idea: await cancelAnimation(body.id) });
       default:
         return errorJson("Acción inválida", 400, "INVALID_ACTION");
     }

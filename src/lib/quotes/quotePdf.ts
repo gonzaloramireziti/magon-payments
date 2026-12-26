@@ -33,6 +33,29 @@ export type QuoteData = {
   issuer: InvoiceIssuer;
 };
 
+// Cuántos caracteres del principio entran en el ancho (al menos uno). Medir es caro y crece con el
+// largo, así que primero acota duplicando y por mitades, con un margen de un cuerpo de letra porque el
+// kerning puede achicar apenas el ancho al sumar una letra; recién ahí retrocede de a un carácter.
+function cutPoint(value: string, font: PDFFont, size: number, maxWidth: number): number {
+  const exceeds = (length: number, limit: number) => font.widthOfTextAtSize(value.slice(0, length), size) > limit;
+  const max = Math.max(1, value.length - 1);
+  let low = 1;
+  let high = 2;
+  while (high < max && !exceeds(high, maxWidth + size)) {
+    low = high;
+    high *= 2;
+  }
+  high = Math.min(high, max);
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (exceeds(middle, maxWidth + size)) high = middle;
+    else low = middle;
+  }
+  let cut = high;
+  while (cut > 1 && exceeds(cut, maxWidth)) cut--;
+  return cut;
+}
+
 // Como el wrap de la factura, pero además parte las palabras que solas no entran (URLs, dominios).
 function wrap(value: string, font: PDFFont, size: number, maxWidth: number): string[] {
   return wrapWords(value, font, size, maxWidth).flatMap((line) => {
@@ -42,8 +65,7 @@ function wrap(value: string, font: PDFFont, size: number, maxWidth: number): str
     for (const word of line.split(" ")) {
       let rest = current ? `${current} ${word}` : word;
       while (font.widthOfTextAtSize(rest, size) > maxWidth) {
-        let cut = rest.length - 1;
-        while (cut > 1 && font.widthOfTextAtSize(rest.slice(0, cut), size) > maxWidth) cut--;
+        const cut = cutPoint(rest, font, size, maxWidth);
         pieces.push(rest.slice(0, cut));
         rest = rest.slice(cut);
       }

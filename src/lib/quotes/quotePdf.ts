@@ -42,8 +42,14 @@ function wrap(value: string, font: PDFFont, size: number, maxWidth: number): str
     for (const word of line.split(" ")) {
       let rest = current ? `${current} ${word}` : word;
       while (font.widthOfTextAtSize(rest, size) > maxWidth) {
-        let cut = rest.length - 1;
-        while (cut > 1 && font.widthOfTextAtSize(rest.slice(0, cut), size) > maxWidth) cut--;
+        // Búsqueda binaria del corte más largo que entra: medir de a un carácter tardaba segundos.
+        let cut = 1;
+        let tooLong = rest.length;
+        while (tooLong - cut > 1) {
+          const middle = Math.floor((cut + tooLong) / 2);
+          if (font.widthOfTextAtSize(rest.slice(0, middle), size) > maxWidth) tooLong = middle;
+          else cut = middle;
+        }
         pieces.push(rest.slice(0, cut));
         rest = rest.slice(cut);
       }

@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { ADMIN_COOKIE, ADMIN_SESSION_MAX_AGE, createSessionToken, isSecureRequest } from "@/lib/admin/auth";
+import { createSessionToken, sessionCookie, sessionMaxAge } from "@/lib/admin/auth";
 import { acceptInvite, describeInvite, UserError } from "@/lib/admin/users";
 import { errorJson, okJson } from "@/lib/http";
 
@@ -28,15 +28,7 @@ export async function POST(request: NextRequest) {
       typeof body.password === "string" ? body.password : ""
     );
     const response = okJson({ authenticated: true });
-    response.cookies.set({
-      name: ADMIN_COOKIE,
-      value: createSessionToken(user),
-      httpOnly: true,
-      sameSite: "lax",
-      secure: isSecureRequest(request),
-      path: "/",
-      maxAge: ADMIN_SESSION_MAX_AGE,
-    });
+    response.cookies.set(sessionCookie(request, createSessionToken(user), sessionMaxAge(user.id)));
     return response;
   } catch (error) {
     return handleError(error);

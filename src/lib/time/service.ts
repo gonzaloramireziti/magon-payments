@@ -2,6 +2,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/admin";
 import { subscription } from "@/lib/env";
 import { can } from "@/lib/admin/roles";
 import type { Actor } from "@/lib/admin/access";
+import { autoMinutes, STALE_MS } from "@/lib/time/auto";
 
 /**
  * Registro de horas: cada fila es un rato de trabajo de una persona sobre un ticket, un cliente
@@ -22,6 +23,8 @@ export type TimeEntry = {
   runningSince: string | null;
   note: string | null;
   createdAt: string;
+  /** La abrió el cronómetro automático (no la persona con un botón). */
+  auto: boolean;
 };
 
 type Row = {
@@ -34,13 +37,16 @@ type Row = {
   running_since: string | null;
   note: string | null;
   created_at: string;
+  // Migración 021: sin ella no vienen.
+  auto?: boolean;
+  last_seen_at?: string | null;
   admin_users: { name: string } | null;
   tickets: { number: number; title: string; client_id: string } | null;
   clients: { name: string } | null;
 };
 
 const SELECT =
-  "id,user_id,ticket_id,client_id,work_date,minutes,running_since,note,created_at,admin_users(name),tickets(number,title,client_id),clients(name)";
+  "*,admin_users(name),tickets(number,title,client_id),clients(name)";
 
 export class TimeError extends Error {
   code: string;
@@ -67,6 +73,7 @@ function toEntry(row: Row): TimeEntry {
     runningSince: row.running_since,
     note: row.note,
     createdAt: row.created_at,
+    auto: row.auto ?? false,
   };
 }
 
@@ -180,16 +187,21 @@ export async function ticketTotal(ticketId: string): Promise<{ minutes: number; 
   return { minutes, byUser: [...byUser].map(([name, m]) => ({ name, minutes: m })).sort((a, b) => b.minutes - a.minutes) };
 }
 
-export async function runningEntry(actor: Actor): Promise<TimeEntry | null> {
-  if (!actor.userId) return null;
+async function runningRow(userId: string): Promise<Row | null> {
   const { data, error } = await getSupabaseAdmin()
     .from("time_entries")
     .select(SELECT)
-    .eq("user_id", actor.userId)
+    .eq("user_id", userId)
     .not("running_since", "is", null)
     .maybeSingle();
   if (error) throw error;
-  return data ? toEntry(data as unknown as Row) : null;
+  return data as unknown as Row | null;
+}
+
+export async function runningEntry(actor: Actor): Promise<TimeEntry | null> {
+  if (!actor.userId) return null;
+  const row = await runningRow(actor.userId);
+  return row ? toEntry(row) : null;
 }
 
 /** Carga a mano: { ticketId? | clientId?, minutes, date?, note? }. */
@@ -222,11 +234,16 @@ export function elapsedMinutes(since: string, now = Date.now()): number {
 
 /** Frena el cronómetro que esté corriendo (si hay) y devuelve la carga cerrada. */
 export async function stopTimer(actor: Actor): Promise<TimeEntry | null> {
-  const running = await runningEntry(actor);
-  if (!running?.runningSince) return null;
+  if (!actor.userId) return null;
+  const running = await runningRow(actor.userId);
+  if (!running?.running_since) return null;
+  if (running.auto) {
+    const seen = new Date(running.last_seen_at ?? running.running_since).getTime();
+    return closeAuto(running, Date.now() - seen > STALE_MS ? seen : Date.now());
+  }
   const { data, error } = await getSupabaseAdmin()
     .from("time_entries")
-    .update({ minutes: elapsedMinutes(running.runningSince), running_since: null })
+    .update({ minutes: elapsedMinutes(running.running_since), running_since: null })
     .eq("id", running.id)
     .select(SELECT)
     .single();
@@ -256,6 +273,135 @@ export async function startTimer(actor: Actor, body: Record<string, unknown>): P
     throw error;
   }
   return { entry: toEntry(data as unknown as Row), stopped };
+}
+
+/**
+ * Cierra un rato automático. Se suma a la carga automática que ya haya de ese día para el mismo ticket,
+ * así entrar y salir de un ticket no llena la lista de renglones. Menos de medio minuto no se guarda.
+ */
+async function closeAuto(row: Row, endMs: number): Promise<TimeEntry | null> {
+  const supabase = getSupabaseAdmin();
+  const minutes = autoMinutes(row.running_since as string, endMs);
+
+  let same = supabase
+    .from("time_entries")
+    .select("id,minutes")
+    .eq("user_id", row.user_id)
+    .eq("work_date", row.work_date)
+    .eq("auto", true)
+    .not("minutes", "is", null);
+  same = row.ticket_id ? same.eq("ticket_id", row.ticket_id) : same.is("ticket_id", null);
+  same = row.client_id ? same.eq("client_id", row.client_id) : same.is("client_id", null);
+  const { data: found, error: findError } = await same.limit(1).maybeSingle();
+  if (findError) throw findError;
+
+  if (minutes > 0 && !found) {
+    const { data, error } = await supabase
+      .from("time_entries")
+      .update({ minutes, running_since: null, last_seen_at: null })
+      .eq("id", row.id)
+      .not("running_since", "is", null)
+      .select(SELECT)
+      .maybeSingle();
+    if (error) throw error;
+    return data ? toEntry(data as unknown as Row) : null;
+  }
+
+  // El borrado hace de turno: si otra pestaña ya lo cerró, no devuelve nada y no se suma dos veces.
+  const { data: removed, error: removeError } = await supabase
+    .from("time_entries")
+    .delete()
+    .eq("id", row.id)
+    .not("running_since", "is", null)
+    .select("id")
+    .maybeSingle();
+  if (removeError) throw removeError;
+  if (!removed || !found || minutes === 0) return null;
+  const { data, error } = await supabase
+    .from("time_entries")
+    .update({ minutes: Math.min(1440, (found.minutes as number) + minutes) })
+    .eq("id", found.id)
+    .select(SELECT)
+    .single();
+  if (error) throw error;
+  return toEntry(data as unknown as Row);
+}
+
+// Falta la migración 021 (columnas auto y last_seen_at).
+function isMissingColumn(error: unknown): boolean {
+  const code = (error as { code?: string } | null)?.code;
+  return code === "42703" || code === "PGRST204";
+}
+
+/**
+ * Cierra los cronómetros automáticos sin señales del panel (pestaña cerrada, máquina suspendida o
+ * nadie usándolo), con la hora de la última señal: el tiempo inactivo no se cuenta.
+ */
+export async function closeStale(now = Date.now()): Promise<void> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("time_entries")
+    .select(SELECT)
+    .eq("auto", true)
+    .not("running_since", "is", null)
+    .lt("last_seen_at", new Date(now - STALE_MS).toISOString());
+  if (error) {
+    if (isMissingColumn(error)) return;
+    throw error;
+  }
+  for (const row of (data ?? []) as unknown as Row[]) {
+    await closeAuto(row, new Date(row.last_seen_at as string).getTime());
+  }
+}
+
+/**
+ * Señal del panel en uso: mantiene corriendo el cronómetro automático sobre el ticket abierto (o tarea
+ * interna si no hay). Un cronómetro arrancado a mano manda: no se toca.
+ */
+export async function beat(actor: Actor, body: Record<string, unknown>): Promise<TimeEntry> {
+  const userId = requireUser(actor);
+  try {
+    await closeStale();
+    const running = await runningRow(userId);
+    if (running && !running.auto) return toEntry(running);
+
+    const target = await resolveTarget(body.ticketId, null);
+    const now = new Date();
+    const supabase = getSupabaseAdmin();
+    if (running && running.ticket_id === target.ticketId && running.work_date === today(now)) {
+      const { error } = await supabase
+        .from("time_entries")
+        .update({ last_seen_at: now.toISOString() })
+        .eq("id", running.id)
+        .not("running_since", "is", null);
+      if (error) throw error;
+      return toEntry(running);
+    }
+    if (running) await closeAuto(running, now.getTime());
+
+    const { data, error } = await supabase
+      .from("time_entries")
+      .insert({
+        user_id: userId,
+        ticket_id: target.ticketId,
+        client_id: target.clientId,
+        work_date: today(now),
+        running_since: now.toISOString(),
+        last_seen_at: now.toISOString(),
+        auto: true,
+      })
+      .select(SELECT)
+      .single();
+    if (error) {
+      // Otra pestaña lo arrancó en el mismo momento.
+      const other = error.code === "23505" ? await runningRow(userId) : null;
+      if (other) return toEntry(other);
+      throw error;
+    }
+    return toEntry(data as unknown as Row);
+  } catch (error) {
+    if (isMissingColumn(error)) throw new TimeError("AUTO_UNAVAILABLE", 503, "Falta correr la migración 021");
+    throw error;
+  }
 }
 
 /** Corrige minutos, fecha o nota de una carga cerrada. */

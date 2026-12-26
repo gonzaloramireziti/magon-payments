@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { nextBeat, STALE_MS } from "@/lib/time/auto";
 import { api, notifyError, notifyOk } from "./api";
 
 // Cronómetro de horas compartido por todo el panel (cabecera, Mi día, ticket y Horas):
@@ -20,11 +21,12 @@ export type TimeEntry = {
   runningSince: string | null;
   note: string | null;
   createdAt: string;
+  auto: boolean;
 };
 
-type TimerState = { running: TimeEntry | null; available: boolean; version: number };
+type TimerState = { running: TimeEntry | null; available: boolean; paused: boolean; version: number };
 
-let state: TimerState = { running: null, available: true, version: 0 };
+let state: TimerState = { running: null, available: true, paused: false, version: 0 };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<TimerState>) {
@@ -67,7 +69,92 @@ export async function startTimer(target: { ticketId?: string; clientId?: string;
   }
 }
 
+// Pausa del cronómetro automático: vale para todas las pestañas y hasta el día siguiente.
+const PAUSE_KEY = "magon.timer.paused";
+
+function readPaused(): boolean {
+  try {
+    return window.localStorage.getItem(PAUSE_KEY) === todayLocal();
+  } catch {
+    return false;
+  }
+}
+
+function setPaused(paused: boolean) {
+  try {
+    if (paused) window.localStorage.setItem(PAUSE_KEY, todayLocal());
+    else window.localStorage.removeItem(PAUSE_KEY);
+  } catch {
+    /* sin almacenamiento: la pausa dura lo que dure la pestaña */
+  }
+  set({ paused });
+}
+
+export const resumeTimer = () => setPaused(false);
+
+/**
+ * Cronómetro automático: mientras se usa el panel manda una señal por minuto con el ticket abierto.
+ * Sin uso no hay señal, y el servidor corta en la última.
+ */
+export function useAutoTimer(enabled: boolean, ticketId: string | null) {
+  const target = useRef({ ticketId, since: 0 });
+  useEffect(() => {
+    target.current = { ticketId, since: Date.now() };
+  }, [ticketId]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let unavailable = false;
+    let busy = false;
+    let lastInput = Date.now();
+    let last: { at: number; ticketId: string | null } | null = null;
+    const onInput = () => {
+      lastInput = Date.now();
+    };
+
+    async function tick() {
+      if (busy || unavailable) return;
+      const paused = readPaused();
+      if (paused !== state.paused) set({ paused });
+      if (paused || (state.running && !state.running.auto)) return;
+      const now = Date.now();
+      const next = nextBeat({ now, lastInput, last, target: target.current });
+      busy = true;
+      try {
+        if (next) {
+          const { entry } = await api<{ entry: TimeEntry }>("/api/admin/time", { method: "POST", json: { action: "beat", ticketId: next.ticketId } });
+          last = { at: now, ticketId: next.ticketId };
+          // Lo pausaron mientras viajaba la señal: se cierra lo que haya abierto.
+          if (readPaused()) {
+            if (entry.auto) await api("/api/admin/time", { method: "POST", json: { action: "stop" } });
+            set({ running: entry.auto ? null : entry });
+          } else if (entry.id !== state.running?.id) set({ running: entry });
+        } else if (state.running && now - lastInput > STALE_MS) {
+          await refreshTimer();
+        }
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        if (code === "AUTO_UNAVAILABLE" || code === "TIME_UNAVAILABLE" || code === "NEEDS_USER") unavailable = true;
+        /* sin conexión: se reintenta en el próximo ciclo */
+      } finally {
+        busy = false;
+      }
+    }
+
+    const events = ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"] as const;
+    events.forEach((name) => window.addEventListener(name, onInput, { passive: true }));
+    void tick();
+    const id = window.setInterval(() => void tick(), 10_000);
+    return () => {
+      window.clearInterval(id);
+      events.forEach((name) => window.removeEventListener(name, onInput));
+    };
+  }, [enabled]);
+}
+
+/** Frena y guarda. Si corría el automático, además lo pausa: si no, volvería a arrancar solo. */
 export async function stopTimer() {
+  if (state.running?.auto) setPaused(true);
   try {
     const data = await api<{ entry: TimeEntry | null }>("/api/admin/time", { method: "POST", json: { action: "stop" } });
     set({ running: null });

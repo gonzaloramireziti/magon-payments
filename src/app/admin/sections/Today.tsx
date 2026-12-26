@@ -18,7 +18,7 @@ import { IconCash, IconClockPlus, IconHandGrab, IconPlayerPlay, IconPlayerStop }
 import { api } from "../lib/api";
 import { relative } from "../lib/format";
 import { isClosed, STATUS_COLOR, STATUS_LABEL, URGENCY, type Me, type Ticket } from "../lib/tickets";
-import { duration, startTimer, stopTimer, todayLocal, useElapsed, useTimeEntries, useTimer, weekStart } from "../lib/time";
+import { duration, resumeTimer, startTimer, stopTimer, todayLocal, useElapsed, useTimeEntries, useTimer, weekStart } from "../lib/time";
 import type { TicketChanges } from "../board/Board";
 import { StatCard } from "./StatCard";
 import { EntryRow, LogTimeModal } from "./TimeWidgets";
@@ -36,8 +36,8 @@ export function pendingQuestions(ticket: Ticket): number {
   return ticket.triage.questions.filter((q) => !answered.has(q.id)).length;
 }
 
-function greeting(): string {
-  const hour = new Date().getHours();
+function greeting(now: Date): string {
+  const hour = now.getHours();
   if (hour < 13) return "Buen día";
   if (hour < 20) return "Buenas tardes";
   return "Buenas noches";
@@ -61,7 +61,11 @@ export function Today({
   onPatch: (id: string, changes: TicketChanges) => Promise<void>;
   go: (section: "tablero" | "horas" | "resumen" | "infraestructura" | "ventas") => void;
 }) {
-  const { running, available } = useTimer();
+  const { running, available, paused } = useTimer();
+  // La hora se toma recién en el navegador: el servidor (Vercel) corre en UTC y el saludo o la
+  // fecha no coincidirían con los de Argentina, rompiendo la hidratación (React #418).
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => setNow(new Date()), []);
   const elapsed = useElapsed(running?.runningSince);
   const [logOpen, setLogOpen] = useState(false);
   const [overview, setOverview] = useState<OverviewLite | null>(null);
@@ -131,11 +135,11 @@ export function Today({
     <Stack gap="md">
       <div>
         <Title order={1}>
-          {greeting()}, {me.name.split(" ")[0]}
+          {now ? `${greeting(now)}, ` : "Hola, "}
+          {me.name.split(" ")[0]}
         </Title>
         <Text size="sm" c="dimmed">
-          {new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long" }).format(new Date())}
-          {" · "}
+          {now && `${new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long" }).format(now)} · `}
           {mine.length ? `tenés ${mine.length} ticket(s) abiertos` : "no tenés tickets asignados"}
         </Text>
       </div>
@@ -165,19 +169,25 @@ export function Today({
         <Paper p="md">
           <Group justify="space-between" wrap="wrap" gap="sm">
             <div>
-              <Text fw={600}>{running ? `Trabajando hace ${duration(elapsed)}` : "Cronómetro parado"}</Text>
+              <Text fw={600}>{running ? `Trabajando hace ${duration(elapsed)}` : paused ? "Cronómetro en pausa" : "Cronómetro parado"}</Text>
               <Text size="sm" c="dimmed">
                 {running
                   ? running.ticketNumber
                     ? `#${running.ticketNumber} ${running.ticketTitle ?? ""}`
                     : running.clientName ?? "Tarea interna"
-                  : "Arrancalo desde un ticket (▶) o cargá las horas a mano."}
+                  : paused
+                    ? "No está contando. Reanudalo o cargá las horas a mano."
+                    : "Arranca solo mientras usás el panel; se corta a los 10 minutos sin actividad."}
               </Text>
             </div>
             <Group gap="xs">
               {running ? (
                 <Button color="red" variant="light" leftSection={<IconPlayerStop size={16} />} onClick={() => void stopTimer()}>
-                  Frenar y guardar
+                  {running.auto ? "Pausar" : "Frenar y guardar"}
+                </Button>
+              ) : paused ? (
+                <Button variant="light" leftSection={<IconPlayerPlay size={16} />} onClick={resumeTimer}>
+                  Reanudar
                 </Button>
               ) : (
                 <Button variant="light" leftSection={<IconPlayerPlay size={16} />} onClick={() => void startTimer({})}>

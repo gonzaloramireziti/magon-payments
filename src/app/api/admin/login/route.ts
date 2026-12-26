@@ -1,12 +1,11 @@
 import type { NextRequest } from "next/server";
 import {
-  ADMIN_COOKIE,
-  ADMIN_SESSION_MAX_AGE,
   adminLoginEnabled,
   checkCredentials,
   createSessionToken,
   ENV_USER_ID,
-  isSecureRequest,
+  sessionCookie,
+  sessionMaxAge,
 } from "@/lib/admin/auth";
 import { authenticate } from "@/lib/admin/users";
 import { errorJson, okJson } from "@/lib/http";
@@ -39,14 +38,6 @@ export async function POST(request: NextRequest) {
   if (!user) return errorJson("Email o contraseña incorrectos", 401, "INVALID_CREDENTIALS");
 
   const response = okJson({ authenticated: true });
-  response.cookies.set({
-    name: ADMIN_COOKIE,
-    value: createSessionToken(user),
-    httpOnly: true,
-    sameSite: "lax",
-    secure: isSecureRequest(request),
-    path: "/",
-    maxAge: ADMIN_SESSION_MAX_AGE,
-  });
+  response.cookies.set(sessionCookie(request, createSessionToken(user), sessionMaxAge(user.id)));
   return response;
 }

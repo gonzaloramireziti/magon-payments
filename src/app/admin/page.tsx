@@ -4,6 +4,7 @@ import { loadRole } from "@/lib/admin/access";
 import { permissionsFor, type Role } from "@/lib/admin/roles";
 import { AdminLogin } from "./AdminLogin";
 import { AdminApp } from "./AdminApp";
+import { AdminUnavailable } from "./AdminUnavailable";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,14 @@ export default async function AdminPage() {
   // base: si un admin lo cambia, rige en la próxima carga.
   let role: Role = "admin";
   if (session.userId !== null) {
-    const found = await loadRole(session.userId).catch(() => null);
+    let found: Awaited<ReturnType<typeof loadRole>>;
+    try {
+      found = await loadRole(session.userId);
+    } catch (error) {
+      // La sesión sigue siendo válida: se ofrece reintentar en vez de pedir la contraseña.
+      console.error("[admin] no se pudo leer el rol", error);
+      return <AdminUnavailable />;
+    }
     if (!found || !found.active) return <AdminLogin />;
     role = found.role;
   }

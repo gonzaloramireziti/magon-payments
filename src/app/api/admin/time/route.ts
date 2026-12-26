@@ -3,6 +3,8 @@ import { requireActor } from "@/lib/admin/access";
 import { isMissingTable } from "@/lib/tickets/service";
 import {
   addEntry,
+  beat,
+  closeStale,
   deleteEntry,
   listEntries,
   runningEntry,
@@ -40,6 +42,7 @@ export async function GET(request: NextRequest) {
   try {
     const total = params.get("ticketTotal");
     if (total) return okJson({ total: await ticketTotal(total) });
+    await closeStale();
     const [entries, running] = await Promise.all([
       listEntries(actor, {
         from: params.get("from") ?? undefined,
@@ -56,13 +59,14 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// POST { action: "start" | "stop" } para el cronómetro, o { minutes, date?, ticketId?, clientId?, note? }.
+// POST { action: "start" | "stop" } para el cronómetro, { action: "beat", ticketId? } para el automático, o { minutes, date?, ticketId?, clientId?, note? }.
 export async function POST(request: NextRequest) {
   const actor = await requireActor(request);
   if (actor instanceof Response) return actor;
   try {
     const body = await readBody(request);
     if (body.action === "start") return okJson(await startTimer(actor, body));
+    if (body.action === "beat") return okJson({ entry: await beat(actor, body) });
     if (body.action === "stop") return okJson({ entry: await stopTimer(actor) });
     return okJson({ entry: await addEntry(actor, body) });
   } catch (error) {

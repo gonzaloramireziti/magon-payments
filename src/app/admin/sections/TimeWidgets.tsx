@@ -22,6 +22,7 @@ import {
   deleteTime,
   duration,
   parseDuration,
+  resumeTimer,
   startTimer,
   stopTimer,
   todayLocal,
@@ -37,11 +38,20 @@ export function entryLabel(entry: Pick<TimeEntry, "ticketNumber" | "ticketTitle"
   return entry.clientName ?? "Interno";
 }
 
-/** Cronómetro en la cabecera: solo aparece mientras corre. */
+/** Cronómetro en la cabecera: aparece mientras corre o si está en pausa. */
 export function HeaderTimer({ onOpenTicket }: { onOpenTicket: (id: string) => void }) {
-  const { running } = useTimer();
+  const { running, paused } = useTimer();
   const elapsed = useElapsed(running?.runningSince);
-  if (!running) return null;
+  if (!running) {
+    if (!paused) return null;
+    return (
+      <Tooltip label="Volver a contar las horas solo">
+        <Button size="compact-sm" variant="light" color="gray" leftSection={<IconPlayerPlay size={14} />} onClick={resumeTimer}>
+          En pausa
+        </Button>
+      </Tooltip>
+    );
+  }
   return (
     <Group gap={4} wrap="nowrap">
       <Tooltip label={`Trabajando en ${entryLabel(running)}`}>
@@ -59,7 +69,7 @@ export function HeaderTimer({ onOpenTicket }: { onOpenTicket: (id: string) => vo
           </Text>
         </Badge>
       </Tooltip>
-      <Tooltip label="Frenar y guardar">
+      <Tooltip label={running.auto ? "Pausar y guardar" : "Frenar y guardar"}>
         <ActionIcon variant="light" color="red" size="lg" onClick={() => void stopTimer()} aria-label="Frenar cronómetro">
           <IconPlayerStop size={16} />
         </ActionIcon>

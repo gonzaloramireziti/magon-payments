@@ -26,10 +26,6 @@ type Row = {
   published_at: string | null;
   approved_by_name: string | null;
   last_error: string | null;
-  // De la migración 023: faltan si todavía no se corrió.
-  animation_run?: string | null;
-  animation_look?: string | null;
-  animation_started_at?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -56,7 +52,6 @@ function toIdea(row: Row): Idea {
     approvedBy: row.approved_by_name,
     lastError: row.last_error,
     createdAt: row.created_at,
-    animation: row.animation_run ? { look: row.animation_look ?? "", startedAt: row.animation_started_at ?? row.updated_at } : null,
   };
 }
 
@@ -112,13 +107,8 @@ export async function generate(actor: Actor, body: Record<string, unknown>): Pro
   return insertIdeas(actor, ideas, "idea");
 }
 
-function assertNotAnimating(row: Row) {
-  if (row.animation_run) throw new MarketingError("ANIMATING", 409, "Se está haciendo su video animado: esperá a que termine o cancelalo");
-}
-
 export async function updateIdea(id: unknown, body: Record<string, unknown>): Promise<Idea> {
   const row = await load(id);
-  assertNotAnimating(row);
   if (body.status !== undefined) {
     const to = body.status as IdeaStatus;
     if (!canMove(row.status, to)) throw new MarketingError("INVALID_STATUS", 400, "No se puede pasar a ese estado");
@@ -135,13 +125,12 @@ export async function updateIdea(id: unknown, body: Record<string, unknown>): Pr
 export async function deleteIdea(id: unknown): Promise<void> {
   const row = await load(id);
   if (row.status === "publishing") throw new MarketingError("LOCKED", 409, "Se está publicando: esperá a que termine");
-  assertNotAnimating(row);
   const { error } = await table().delete().eq("id", row.id);
   if (error) throw error;
   if (row.video_path) await getSupabaseAdmin().storage.from(BUCKET).remove([row.video_path]);
 }
 
-export function checkCaption(idea: { caption: string; hashtags: string[]; credits: string | null }): string {
+function checkCaption(idea: { caption: string; hashtags: string[]; credits: string | null }): string {
   const caption = fullCaption(idea);
   if (caption.length > MAX_CAPTION) {
     throw new MarketingError("CAPTION_TOO_LONG", 400, `El texto con hashtags y créditos puede tener hasta ${MAX_CAPTION} caracteres`);
@@ -153,7 +142,6 @@ function assertProducible(row: Row) {
   if (row.status !== "selected" && row.status !== "ready") {
     throw new MarketingError("NOT_SELECTED", 409, "Primero pasá la idea a «Para producir» en el panel");
   }
-  assertNotAnimating(row);
 }
 
 /** Idea lista para armar su video; `remake` si ya tuvo uno. */
@@ -188,93 +176,12 @@ export async function storeVideo(id: string, video: Buffer, credits: string | nu
   return idea;
 }
 
-export type AnimationRun = { id: string; run: string; startedAt: number };
-
-const runPath = ({ id, run }: AnimationRun) => `${id}/${run}.mp4`;
-
-function runOf(row: Row): AnimationRun | null {
-  if (!row.animation_run) return null;
-  return { id: row.id, run: row.animation_run, startedAt: new Date(row.animation_started_at ?? row.updated_at).getTime() };
-}
-
-/** Reserva la idea para animarla: un doble clic no paga dos videos. */
-export async function claimAnimation(id: string, look: string): Promise<{ idea: Idea; run: AnimationRun }> {
-  const { data, error } = await table()
-    .update({ animation_run: crypto.randomUUID(), animation_look: look, animation_started_at: new Date().toISOString(), last_error: null })
-    .eq("id", id)
-    .in("status", ["selected", "ready"])
-    .is("animation_run", null)
-    .select("*")
-    .maybeSingle();
-  // Falta la columna: 42703 de Postgres o PGRST204 de la API de Supabase.
-  if (error && ["42703", "PGRST204"].includes(error.code)) throw new MarketingError("MIGRATION_MISSING", 503, "Falta correr la migración 023");
-  if (error) throw error;
-  if (!data) throw new MarketingError("CHANGED", 409, "La idea cambió mientras tanto. Actualizá y probá de nuevo.");
-  return { idea: toIdea(data as Row), run: runOf(data as Row)! };
-}
-
-export async function animationOf(id: unknown): Promise<{ idea: Idea; run: AnimationRun | null }> {
-  const row = await load(id);
-  return { idea: toIdea(row), run: runOf(row) };
-}
-
-export async function listAnimating(): Promise<string[]> {
-  const { data, error } = await table().select("id").not("animation_run", "is", null).limit(20);
-  if (error) throw error;
-  return (data ?? []).map((row) => row.id as string);
-}
-
-const NO_ANIMATION = { animation_run: null, animation_look: null, animation_started_at: null };
-
-/** Termina la animación sin video. Si otro pedido ya la terminó, no toca nada. */
-export async function dropAnimation({ id, run }: AnimationRun, message: string | null): Promise<Idea> {
-  const { error } = await table().update({ ...NO_ANIMATION, last_error: message }).eq("id", id).eq("animation_run", run);
-  if (error) throw error;
-  return getIdea(id);
-}
-
-/** Dirección de un solo uso para que la máquina suba el video terminado, sin darle claves. */
-export async function animationUploadUrl(run: AnimationRun): Promise<string> {
-  const { data, error } = await getSupabaseAdmin().storage.from(BUCKET).createSignedUploadUrl(runPath(run));
-  if (error) throw error;
-  return data.signedUrl;
-}
-
-/** Si la máquina ya subió el video, lo deja listo para aprobar; si no, devuelve null. */
-export async function collectAnimation(run: AnimationRun, credits: string): Promise<Idea | null> {
-  const files = getSupabaseAdmin().storage.from(BUCKET);
-  const { data: found, error: listError } = await files.list(run.id, { search: `${run.run}.mp4` });
-  if (listError) throw listError;
-  if (!found?.length) return null;
-  const { video_path: previous } = await load(run.id);
-  const { data, error } = await table()
-    .update({ ...NO_ANIMATION, status: "ready", video_path: runPath(run), credits, last_error: null })
-    .eq("id", run.id)
-    .eq("animation_run", run.run)
-    .select("*")
-    .maybeSingle();
-  if (error) throw error;
-  if (!data) return getIdea(run.id);
-  if (previous) await files.remove([previous]);
-  return toIdea(data as Row);
-}
-
-/** Dirección temporal del motor de animación, que vive en un espacio privado. */
-export async function engineUrl(): Promise<string> {
-  const { data, error } = await getSupabaseAdmin().storage.from("marketing-engine").createSignedUrl("motor.tar.gz", 20 * 60);
-  if (error || !data) {
-    throw new MarketingError("ENGINE_MISSING", 503, "Falta el motor de animación: subí motor.tar.gz al espacio «marketing-engine» de Supabase (lo crea la migración 023).");
-  }
-  return data.signedUrl;
-}
-
 /** Aprobación de una persona: manda el video a Instagram, que lo procesa antes de publicarlo. */
 export async function approveAndPublish(actor: Actor, id: unknown): Promise<Idea> {
   if (!instagramConfigured()) {
     throw new MarketingError("INSTAGRAM_NOT_CONFIGURED", 503, "Falta conectar Instagram: INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN en el servidor.");
   }
   const row = await load(id);
-  assertNotAnimating(row);
   if (row.status !== "ready" || !row.video_path) throw new MarketingError("NOT_READY", 409, "El video todavía no está listo");
   const caption = checkCaption(row);
   // El cambio de estado va primero: un doble clic no crea dos publicaciones.

@@ -71,10 +71,6 @@ npm run dev                  # http://localhost:3000
 > de Anthropic de cada usuario; los videos se arman en el servidor con «Crear video» (o con la skill
 > `/crear-video` de Claude Code, que además comprueba los datos) y se aprueban en Marketing → Listos. En el servidor van las claves de tomas
 > (`PIXABAY_API_KEY`), voz (`ELEVENLABS_*`) y publicación (`INSTAGRAM_*`); Marketing avisa cuáles faltan.
->
-> Para los videos **animados**, ejecutá además `supabase/migrations/023_marketing_animation.sql` y subí el motor de dibujo
-> (`motor.tar.gz`) al bucket privado `marketing-engine`. El motor es de terceros: no va en este repositorio. Cada video
-> se dibuja con Claude en una máquina temporal (Vercel Sandbox) y gasta del saldo de Anthropic de quien lo pide, con un tope por video.
 
 > Para la sección Infraestructura (vencimientos y monitoreo de caídas), ejecutá
 > `supabase/migrations/014_infra.sql`. El monitoreo corre desde el workflow `.github/workflows/uptime.yml`

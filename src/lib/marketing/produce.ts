@@ -7,9 +7,10 @@ import { anthropicKeyFor } from "@/lib/integrations/service";
 import { marketingSetup, searchFootage, speak } from "@/lib/marketing/media";
 import { MarketingError, type Idea, type Scene } from "@/lib/marketing/rules";
 import { noteError, producible, storeVideo } from "@/lib/marketing/service";
-import { estimateTimes, expandStarts, type Timing } from "@/lib/marketing/video/captions";
+import { estimateTimes, expandStarts } from "@/lib/marketing/video/captions";
 import { pickClips } from "@/lib/marketing/video/pick";
 import { renderVideo, type Material } from "@/lib/marketing/video/render";
+import type { Clip } from "@/lib/marketing/video/stock";
 
 // Pixabay pide guardar cada búsqueda 24 horas en vez de repetirla.
 const search = unstable_cache((query: string) => searchFootage(query), ["marketing-footage-v2"], { revalidate: 24 * 60 * 60 });
@@ -35,53 +36,41 @@ function noFootage(scene: Scene, number: number): MarketingError {
 
 async function download(url: string, file: string): Promise<void> {
   const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(60_000) });
-  if (!response.ok) throw new MarketingError("MEDIA_ERROR", 502, `No se pudo bajar una toma (${response.status})`);
+  if (!response.ok) throw new MarketingError("MEDIA_ERROR", 502, `No se pudo bajar una toma de Pixabay (${response.status})`);
   await writeFile(file, Buffer.from(await response.arrayBuffer()));
-}
-
-export type Voice = { audio: string | null; timing: Timing };
-
-export async function record(dir: string, scenes: Scene[], index: number): Promise<Voice> {
-  const { text } = scenes[index];
-  if (!marketingSetup().voice) return { audio: null, timing: estimateTimes(text) };
-  const speech = await speak({ text, previous: scenes[index - 1]?.text, next: scenes[index + 1]?.text });
-  const audio = path.join(dir, `voz-${index}.mp3`);
-  await writeFile(audio, Buffer.from(speech.audio, "base64"));
-  return { audio, timing: { starts: expandStarts(speech.characters, speech.starts), end: speech.end } };
-}
-
-type Prepared = { prepare: (index: number) => Promise<Material>; credits: string | null };
-
-/** Tomas de Pixabay: se bajan mientras se arma el video. */
-async function fromStock(dir: string, scenes: Scene[], apiKey: string | null, remake: boolean): Promise<Prepared> {
-  const picked = await pickClips(scenes, { search, apiKey, remake });
-  const clips = picked.map((clip, index) => {
-    if (!clip) throw noFootage(scenes[index], index + 1);
-    return clip;
-  });
-  const authors = new Set(clips.map((clip) => clip.author).filter(Boolean));
-  return {
-    credits: authors.size ? `Tomas: ${[...authors].join(", ")} (Pixabay)` : null,
-    prepare: async (index) => {
-      const clip = path.join(dir, `toma-${index}.mp4`);
-      const [, voice] = await Promise.all([download(clips[index].url, clip), record(dir, scenes, index)]);
-      return { clip, ...voice };
-    },
-  };
 }
 
 /** Arma el video de una idea (tomas, voz, subtítulos y cierre) y lo deja listo para aprobar. */
 export async function produceVideo(actor: Actor, id: unknown): Promise<Idea> {
   const { idea, remake } = await producible(id);
-  if (!marketingSetup().footage) throw new MarketingError("PIXABAY_NOT_CONFIGURED", 503, "Falta PIXABAY_API_KEY en el servidor");
+  const { footage, voice } = marketingSetup();
+  if (!footage) throw new MarketingError("PIXABAY_NOT_CONFIGURED", 503, "Falta PIXABAY_API_KEY en el servidor");
 
   const { scenes } = idea;
   const dir = await mkdtemp(path.join(tmpdir(), "magon-video-"));
+
+  async function prepare(index: number, found: Clip): Promise<Material> {
+    const scene = scenes[index];
+    const clip = path.join(dir, `toma-${index}.mp4`);
+    const [, speech] = await Promise.all([
+      download(found.url, clip),
+      voice ? speak({ text: scene.text, previous: scenes[index - 1]?.text, next: scenes[index + 1]?.text }) : null,
+    ]);
+    if (!speech) return { clip, audio: null, timing: estimateTimes(scene.text) };
+    const audio = path.join(dir, `voz-${index}.mp3`);
+    await writeFile(audio, Buffer.from(speech.audio, "base64"));
+    return { clip, audio, timing: { starts: expandStarts(speech.characters, speech.starts), end: speech.end } };
+  }
+
   try {
-    const apiKey = await apiKeyOf(actor);
-    const { prepare, credits } = await fromStock(dir, scenes, apiKey, remake);
-    const { file } = await renderVideo(dir, scenes, prepare);
-    return await storeVideo(idea.id, await readFile(file), credits);
+    const picked = await pickClips(scenes, { search, apiKey: await apiKeyOf(actor), remake });
+    const clips = picked.map((clip, index) => {
+      if (!clip) throw noFootage(scenes[index], index + 1);
+      return clip;
+    });
+    const authors = new Set(clips.map((clip) => clip.author).filter(Boolean));
+    const { file } = await renderVideo(dir, scenes, (index) => prepare(index, clips[index]));
+    return await storeVideo(idea.id, await readFile(file), authors.size ? `Tomas: ${[...authors].join(", ")} (Pixabay)` : null);
   } catch (error) {
     // Queda en la idea: si la persona cerró la pestaña, lo ve al volver.
     const known = error instanceof MarketingError;

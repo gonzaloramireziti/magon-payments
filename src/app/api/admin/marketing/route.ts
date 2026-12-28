@@ -6,12 +6,15 @@ import { marketingSetup } from "@/lib/marketing/media";
 import {
   advancePublishing,
   approveAndPublish,
+  attachUploaded,
   createIdea,
   deleteIdea,
   generate,
   getIdea,
   listIdeas,
+  schedule,
   updateIdea,
+  videoUploadUrl,
 } from "@/lib/marketing/service";
 import { readJson, routeError } from "@/lib/route";
 
@@ -36,7 +39,8 @@ export async function GET(request: NextRequest) {
 
 // POST { action, ... }:
 //   generate { topic?, count? } · create { title, scenes, caption, hashtags, facts }
-//   publish { id } · advance { id }. El video se arma en ./render.
+//   publish { id } · schedule { id, at | null } · advance { id }. El video se arma en ./render,
+//   o se sube uno ya hecho: uploadUrl { id } → PUT del archivo → attach { id, path }.
 export async function POST(request: NextRequest) {
   const actor = await requireActor(request, "manage");
   if (actor instanceof Response) return actor;
@@ -48,9 +52,14 @@ export async function POST(request: NextRequest) {
       case "create":
         return okJson({ idea: await createIdea(actor, body) });
       case "publish":
+      case "schedule":
         // La aprobación es de una persona con sesión en el panel: la API key (la skill) no publica.
         if (!getAdminSession(request)) return errorJson("La publicación se aprueba desde el panel", 403, "NEEDS_PERSON");
-        return okJson({ idea: await approveAndPublish(actor, body.id) });
+        return okJson({ idea: body.action === "publish" ? await approveAndPublish(actor, body.id) : await schedule(actor, body.id, body.at) });
+      case "uploadUrl":
+        return okJson(await videoUploadUrl(body.id));
+      case "attach":
+        return okJson({ idea: await attachUploaded(body.id, body.path) });
       case "advance":
         return okJson({ idea: await advancePublishing(body.id) });
       default:

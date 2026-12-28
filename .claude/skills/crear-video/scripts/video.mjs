@@ -11,7 +11,7 @@ const FRAMES = 10;
 
 if (existsSync(path.join(SKILL, ".env"))) process.loadEnvFile(path.join(SKILL, ".env"));
 
-const [command, id] = process.argv.slice(2);
+const [command, id, file] = process.argv.slice(2);
 
 function env(name) {
   const value = process.env[name]?.trim();
@@ -63,16 +63,26 @@ const commands = {
     console.log(`${path.join(dir, "idea.json")} (estado: ${idea.status})`);
   },
   async guardar() {
-    const file = path.join(dirOf(id), "idea.json");
-    if (!existsSync(file)) throw new Error("Primero bajá la idea: video.mjs bajar <id>");
-    const { idea } = await panel("PATCH", { body: { id, ...content(readJson(file)) } });
-    writeJson(file, content(idea));
+    const script = path.join(dirOf(id), "idea.json");
+    if (!existsSync(script)) throw new Error("Primero bajá la idea: video.mjs bajar <id>");
+    const { idea } = await panel("PATCH", { body: { id, ...content(readJson(script)) } });
+    writeJson(script, content(idea));
     console.log("Guion guardado en el panel.");
   },
   async crear() {
     if (!id) throw new Error("Falta el archivo JSON de la idea");
     const { idea } = await panel("POST", { body: { action: "create", ...content(readJson(id)) } });
     console.log(`${idea.id}  ${idea.title}`);
+  },
+  // Video hecho aparte (CODE ART): va directo a Supabase y queda en «Listos».
+  async subir() {
+    dirOf(id);
+    if (!file || !existsSync(file)) throw new Error("Falta el video: video.mjs subir <id> <archivo.mp4>");
+    const { path: destination, url } = await panel("POST", { body: { action: "uploadUrl", id } });
+    const response = await fetch(url, { method: "PUT", headers: { "content-type": "video/mp4" }, body: readFileSync(file) });
+    if (!response.ok) throw new Error(`No se pudo subir el video (${response.status}). El máximo es 50 MB.`);
+    const { idea } = await panel("POST", { body: { action: "attach", id, path: destination } });
+    console.log(`«${idea.title}» está en Marketing → Listos para aprobarlo o programarlo.`);
   },
   async armar() {
     const dir = dirOf(id);

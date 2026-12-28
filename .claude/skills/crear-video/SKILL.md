@@ -24,6 +24,10 @@ Necesita las dependencias del repo (`npm install` en la raíz). En `.claude/skil
 
 Al terminar, decí qué video quedó listo para aprobar, cuánto dura, qué datos comprobaste y con qué fuentes, y si salió sin voz.
 
+## Video dibujado con CODE ART
+
+Para un video animado en vez de tomas de archivo se usa CODE ART, que vive fuera del repo (`C:/code/code-art`; este repo es público y su motor no se sube). Trabajá en esa carpeta siguiendo su `AGENTS.md` y su `METODO.md`, con el guion de la idea del panel, y al terminar subilo con `V subir <id> <ruta/al/video.mp4>`: queda en «Listos». Máximo 50 MB.
+
 ## Ideas nuevas
 
 Escribí un JSON con `title`, `scenes`, `caption`, `hashtags` y `facts` y cargalo con `V crear <archivo.json>`. Queda en «Ideas»: la persona elige cuáles producir.

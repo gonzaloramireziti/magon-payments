@@ -2,7 +2,7 @@ import type { Actor } from "@/lib/admin/access";
 import { anthropicKeyFor } from "@/lib/integrations/service";
 import { generateIdeas } from "@/lib/marketing/generate";
 import { createReel, instagramConfigured, publishReel, reelPermalink, reelStatus } from "@/lib/marketing/instagram";
-import { canMove, fullCaption, MAX_CAPTION, MarketingError, parseIdea, type Idea, type IdeaStatus, type Scene } from "@/lib/marketing/rules";
+import { canMove, fullCaption, MAX_CAPTION, MAX_VIDEO_MB, MarketingError, parseIdea, parseSchedule, type Idea, type IdeaStatus, type Scene } from "@/lib/marketing/rules";
 import { getSupabaseAdmin } from "@/lib/supabase/admin";
 
 const BUCKET = "marketing-videos";
@@ -26,6 +26,7 @@ type Row = {
   published_at: string | null;
   approved_by_name: string | null;
   last_error: string | null;
+  scheduled_at?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -51,6 +52,7 @@ function toIdea(row: Row): Idea {
     publishedAt: row.published_at,
     approvedBy: row.approved_by_name,
     lastError: row.last_error,
+    scheduledAt: row.scheduled_at ?? null,
     createdAt: row.created_at,
   };
 }
@@ -112,14 +114,15 @@ export async function updateIdea(id: unknown, body: Record<string, unknown>): Pr
   if (body.status !== undefined) {
     const to = body.status as IdeaStatus;
     if (!canMove(row.status, to)) throw new MarketingError("INVALID_STATUS", 400, "No se puede pasar a ese estado");
-    return change(row.id, row.status, { status: to, last_error: null });
+    return change(row.id, row.status, { status: to, last_error: null, scheduled_at: null });
   }
   if (row.status === "publishing" || row.status === "published") {
     throw new MarketingError("LOCKED", 409, "Ya se publicó o se está publicando: no se puede editar");
   }
   const content = parseIdea({ ...row, ...body });
   checkCaption({ ...content, credits: row.credits });
-  return change(row.id, row.status, content);
+  // Lo que se programó fue el texto anterior: con uno nuevo hay que aprobarlo otra vez.
+  return change(row.id, row.status, { ...content, scheduled_at: null });
 }
 
 export async function deleteIdea(id: unknown): Promise<void> {
@@ -165,9 +168,14 @@ export async function storeVideo(id: string, video: Buffer, credits: string | nu
   const path = `${row.id}/${crypto.randomUUID()}.mp4`;
   const { error } = await files.upload(path, video, { contentType: "video/mp4" });
   if (error) throw error;
+  return attachVideo(row, path, credits);
+}
+
+async function attachVideo(row: Row, path: string, credits: string | null): Promise<Idea> {
+  const files = getSupabaseAdmin().storage.from(BUCKET);
   let idea: Idea;
   try {
-    idea = await change(row.id, row.status, { status: "ready", video_path: path, credits, last_error: null });
+    idea = await change(row.id, row.status, { status: "ready", video_path: path, credits, last_error: null, scheduled_at: null });
   } catch (error) {
     await files.remove([path]);
     throw error;
@@ -176,22 +184,108 @@ export async function storeVideo(id: string, video: Buffer, credits: string | nu
   return idea;
 }
 
-/** Aprobación de una persona: manda el video a Instagram, que lo procesa antes de publicarlo. */
-export async function approveAndPublish(actor: Actor, id: unknown): Promise<Idea> {
+function assertUploadable(row: Row) {
+  if (!["idea", "selected", "ready"].includes(row.status)) {
+    throw new MarketingError("LOCKED", 409, "A esta idea no se le puede cambiar el video");
+  }
+}
+
+/** Permiso de un solo uso para subir un video ya hecho directo a Supabase: Vercel no acepta archivos tan grandes. */
+export async function videoUploadUrl(id: unknown): Promise<{ path: string; url: string }> {
+  const row = await load(id);
+  assertUploadable(row);
+  const path = `${row.id}/${crypto.randomUUID()}.mp4`;
+  const { data, error } = await getSupabaseAdmin().storage.from(BUCKET).createSignedUploadUrl(path);
+  if (error) throw error;
+  return { path, url: data.signedUrl };
+}
+
+/** Asocia a la idea el video que se subió con `videoUploadUrl`. */
+export async function attachUploaded(id: unknown, path: unknown): Promise<Idea> {
+  const row = await load(id);
+  if (typeof path !== "string" || !path.startsWith(`${row.id}/`) || !UUID.test(path.slice(row.id.length + 1, -4)) || !path.endsWith(".mp4")) {
+    throw new MarketingError("INVALID_PATH", 400, "Ese video no es de esta idea");
+  }
+  if (path === row.video_path) return toIdea(row);
+  const files = getSupabaseAdmin().storage.from(BUCKET);
+  const { data: file, error } = await files.info(path);
+  if (error || !file) throw new MarketingError("NOT_UPLOADED", 409, "El video no terminó de subirse. Probá de nuevo.");
+  try {
+    assertUploadable(row);
+    checkCaption({ ...row, credits: null });
+    if (file.contentType !== "video/mp4" || !file.size || file.size > MAX_VIDEO_MB * 1024 * 1024) {
+      throw new MarketingError("INVALID_VIDEO", 400, `Tiene que ser un MP4 de hasta ${MAX_VIDEO_MB} MB`);
+    }
+  } catch (error) {
+    await files.remove([path]);
+    throw error;
+  }
+  return attachVideo(row, path, null);
+}
+
+/** Aprobación de una persona para más adelante; `at` en null la cancela. */
+export async function schedule(actor: Actor, id: unknown, at: unknown): Promise<Idea> {
+  const row = await load(id);
+  if (at === null) return change(row.id, "ready", { scheduled_at: null, approved_by_name: null });
+  assertInstagram();
+  if (row.status !== "ready" || !row.video_path) throw new MarketingError("NOT_READY", 409, "El video todavía no está listo");
+  checkCaption(row);
+  return change(row.id, "ready", { scheduled_at: parseSchedule(at), approved_by_name: actor.name, last_error: null });
+}
+
+/** Cron: publica lo programado que ya venció y termina lo que Instagram estaba procesando. */
+export async function runScheduledPosts(now = Date.now()): Promise<{ sent: number; advanced: number; failed: number }> {
+  if (!instagramConfigured()) return { sent: 0, advanced: 0, failed: 0 };
+  const [due, inProgress] = await Promise.all([
+    table().select("*").eq("status", "ready").lte("scheduled_at", new Date(now).toISOString()).order("scheduled_at").limit(3),
+    table().select("id").eq("status", "publishing").limit(5),
+  ]);
+  if (due.error) throw due.error;
+  if (inProgress.error) throw inProgress.error;
+  const jobs = [
+    ...(due.data as Row[]).map((row) => sendToInstagram(row, row.approved_by_name)),
+    ...(inProgress.data as { id: string }[]).map((row) => advancePublishing(row.id, now)),
+  ];
+  const results = await Promise.allSettled(jobs);
+  const failures = results.filter((r) => r.status === "rejected");
+  for (const failure of failures) console.error("[marketing/programados]", failure.reason);
+  return { sent: due.data.length, advanced: inProgress.data.length, failed: failures.length };
+}
+
+function assertInstagram() {
   if (!instagramConfigured()) {
     throw new MarketingError("INSTAGRAM_NOT_CONFIGURED", 503, "Falta conectar Instagram: INSTAGRAM_USER_ID e INSTAGRAM_ACCESS_TOKEN en el servidor.");
   }
-  const row = await load(id);
+}
+
+/** Aprobación de una persona para publicar ahora. */
+export async function approveAndPublish(actor: Actor, id: unknown): Promise<Idea> {
+  assertInstagram();
+  return sendToInstagram(await load(id), actor.name);
+}
+
+/** Manda el video a Instagram, que lo procesa antes de publicarlo. */
+async function sendToInstagram(row: Row, approvedBy: string | null): Promise<Idea> {
   if (row.status !== "ready" || !row.video_path) throw new MarketingError("NOT_READY", 409, "El video todavía no está listo");
   const caption = checkCaption(row);
   // El cambio de estado va primero: un doble clic no crea dos publicaciones.
-  await change(row.id, "ready", {
-    status: "publishing",
-    ig_container_id: null,
-    publish_claimed_at: null,
-    last_error: null,
-    approved_by_name: actor.name,
-  });
+  // Y si lo reprogramaron o editaron después de leerlo, tampoco sale.
+  const { data: claimed, error } = await table()
+    .update({
+      status: "publishing",
+      ig_container_id: null,
+      publish_claimed_at: null,
+      last_error: null,
+      approved_by_name: approvedBy,
+      scheduled_at: null,
+    })
+    .eq("id", row.id)
+    .eq("status", "ready")
+    .eq("updated_at", row.updated_at)
+    .select("id")
+    .maybeSingle();
+  if (error) throw error;
+  if (!claimed) throw new MarketingError("CHANGED", 409, "La idea cambió mientras tanto. Actualizá y probá de nuevo.");
   try {
     const container = await createReel(videoUrl(row.video_path), caption);
     return await change(row.id, "publishing", { ig_container_id: container });

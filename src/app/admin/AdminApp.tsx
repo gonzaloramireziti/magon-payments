@@ -36,6 +36,7 @@ import {
   IconSearch,
   IconSun,
   IconUsers,
+  IconAddressBook,
   IconAlertTriangle,
   IconArchive,
   IconBell,
@@ -81,6 +82,7 @@ import { InfraSection } from "./sections/Infra";
 import { ProjectsSection, type Project } from "./sections/Projects";
 import { SalesSection } from "./sections/Sales";
 import { ProspectsSection } from "./sections/Prospects";
+import { OutreachSection } from "./sections/Outreach";
 import { ProspectFinderSection } from "./sections/ProspectFinder";
 import { QuotesSection } from "./sections/Quotes";
 import { MarketingSection } from "./sections/Marketing";
@@ -100,6 +102,7 @@ type SectionId =
   | "resumen"
   | "clientes"
   | "prospectos"
+  | "contactos"
   | "buscador"
   | "ventas"
   | "presupuestos"
@@ -120,6 +123,7 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; icon: typeof IconH
   { id: "resumen", label: "Resumen", icon: IconChartPie, permission: "finance" },
   { id: "clientes", label: "Clientes", icon: IconBuildingStore, permission: "manage" },
   { id: "prospectos", label: "Prospectos", icon: IconUserSearch, permission: "manage" },
+  { id: "contactos", label: "Primer contacto", icon: IconAddressBook, permission: "manage" },
   { id: "buscador", label: "Buscador de prospectos", icon: IconRadar, permission: "manage" },
   { id: "ventas", label: "Ventas", icon: IconTargetArrow, permission: "manage" },
   { id: "presupuestos", label: "Presupuestos", icon: IconFileDollar, permission: "manage" },
@@ -624,6 +628,7 @@ export function AdminApp({ me }: { me: Me }) {
           <ProjectsSection me={me} projects={projects} state={projectsState} clients={clients} users={users} onChange={setProjects} />
         )}
         {section === "prospectos" && allowed("prospectos") && <ProspectsSection clients={clients} />}
+        {section === "contactos" && allowed("contactos") && <OutreachSection onOpenProspects={() => go("prospectos")} />}
         {section === "buscador" && allowed("buscador") && <ProspectFinderSection onOpenProspects={() => go("prospectos")} />}
         {section === "ventas" && allowed("ventas") && <SalesSection users={users} onClientCreated={loadClients} />}
         {section === "marketing" && allowed("marketing") && <MarketingSection />}

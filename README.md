@@ -83,6 +83,12 @@ npm run dev                  # http://localhost:3000
 > Para las reuniones con prospectos, ejecutá después `supabase/migrations/017_prospect_meetings.sql`.
 
 > Para el buscador de prospectos, ejecutá `supabase/migrations/019_prospect_finder.sql` (después de la 016) y cargá `SERPER_API_KEY` o `BRAVE_SEARCH_API_KEY`. Para que el link de la demo no muestre el dominio del backend, configurá `PROSPECT_DEMO_BASE_URL` con un dominio propio apuntado a este deploy. Las demos que se mandan a los prospectos viven en `public/prospects/<tipo>/index.html` y se abren en `/prospects/<tipo>` (ej. `/prospects/whatsapp-checkout?n=Nombre&r=ropa`).
+> Para la sección Primer contacto, ejecutá `supabase/migrations/024_outreach.sql` (después de la 016). Cada día
+> hábil propone hasta 15 negocios (10 por defecto) con el mensaje escrito, recuerda un único seguimiento a los
+> 4 días y pasa a Prospectos a los que contestan. **El panel no le envía nada al negocio**: abre el chat y lo manda
+> una persona. Los negocios se cargan con «Importar», eligiendo los archivos `data/prospects/*.json` de Prospector;
+> este repo es público, así que esos archivos no se suben acá. El aviso de la mañana sale desde el cron frecuente.
+
 > Para las alertas de Discord, ejecutá `supabase/migrations/018_discord_alerts.sql`. Desde el cron frecuente
 > (cada 10 minutos) avisa **1 hora antes de cada reunión** a quien la agendó y cuando un **ticket lleva 2 horas
 > sin resolverse** a su responsable (o a los administradores si no tiene), una sola vez por ticket; «Esperando

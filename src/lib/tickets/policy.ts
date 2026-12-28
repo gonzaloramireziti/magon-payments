@@ -255,6 +255,15 @@ export function resolvedAtFor(status: TicketStatus, current: string | null, now:
   return null;
 }
 
+// Un ticket tomado queda bloqueado: solo su responsable lo suelta o se lo pasa a otro.
+// Si el usuario del responsable está dado de baja, se libera para que no quede trabado.
+export function canReassign(
+  holder: { id: string | null; active: boolean },
+  actorId: string | null
+): boolean {
+  return holder.id === null || holder.id === actorId || !holder.active;
+}
+
 // Etiquetas para catalogar: minúsculas, sin espacios de más, sin repetir, hasta 10 de 30 caracteres.
 export const MAX_LABELS = 10;
 

@@ -42,6 +42,7 @@ import {
   IconFlag,
   IconHandGrab,
   IconHandOff,
+  IconLock,
   IconMessage,
   IconPencilPlus,
   IconRobot,
@@ -69,6 +70,7 @@ import {
   type TicketUrgency,
 } from "../lib/tickets";
 import type { TicketChanges } from "./Board";
+import { canReassign } from "@/lib/tickets/policy";
 import { buildTicketPrompt } from "./prompt";
 import { AgentPanel } from "./AgentPanel";
 import { TicketTime } from "../sections/TimeWidgets";
@@ -248,6 +250,9 @@ export function TicketDrawer({
 
   const type = TYPE[ticket.type];
   const mine = me.id !== null && ticket.assignee_id === me.id;
+  // Tomado por otra persona: solo ella puede soltarlo o pasarlo (el servidor también lo valida).
+  const holderActive = users.find((user) => user.id === ticket.assignee_id)?.active ?? true;
+  const locked = !canReassign({ id: ticket.assignee_id, active: holderActive }, me.id);
   const userOptions = users
     .filter((user) => user.active || user.id === ticket.assignee_id)
     .map((user) => ({ value: user.id, label: user.id === me.id ? `${user.name} (vos)` : user.name }));
@@ -516,8 +521,9 @@ export function TicketDrawer({
               label="Responsable"
               size="xs"
               placeholder="Sin asignar"
-              clearable
+              clearable={!locked}
               searchable
+              disabled={locked}
               value={ticket.assignee_id}
               data={userOptions}
               onChange={(value) => void change({ assigneeId: value })}
@@ -536,6 +542,12 @@ export function TicketDrawer({
                 >
                   Soltar
                 </Button>
+              ) : locked ? (
+                <Tooltip label="Solo quien lo tiene puede soltarlo o pasárselo a otro">
+                  <Button size="xs" variant="default" fullWidth leftSection={<IconLock size={14} />} data-disabled aria-disabled>
+                    Lo tiene {ticket.assignee_name ?? "otra persona"}
+                  </Button>
+                </Tooltip>
               ) : (
                 <Tooltip label="Entrá con tu usuario para tomar tickets" disabled={Boolean(me.id)}>
                   <Button

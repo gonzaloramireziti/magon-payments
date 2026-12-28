@@ -316,9 +316,11 @@ export function AdminApp({ me }: { me: Me }) {
       } catch (error) {
         setTickets(previous);
         notifyError(error);
+        // Otra persona lo tomó antes: se refresca para mostrar quién lo tiene.
+        if ((error as { code?: string }).code === "TICKET_TAKEN") void loadTickets();
       }
     },
-    [users]
+    [users, loadTickets]
   );
 
   // El análisis del agente ya se guardó en el server: solo se refleja en la lista.

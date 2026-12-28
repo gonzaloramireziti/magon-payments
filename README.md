@@ -231,6 +231,9 @@ UI sencilla para cargar/editar clientes, ver la **deuda** de cada uno y **confir
    hasta 20.000 caracteres y «Limpiar formato de WhatsApp» saca fecha, hora y nombre de cada mensaje
    de una conversación copiada o exportada. No aplica la política de tipos del cliente ni el límite
    por hora del widget. El borrador queda guardado en el navegador hasta que se carga o se vacía.
+   **Ticket tomado:** la tarjeta muestra quién lo tiene y queda bloqueado: solo esa persona puede
+   soltarlo o pasárselo a otro (si su usuario se da de baja, se libera). El estado, la urgencia y los
+   comentarios los puede seguir cambiando cualquiera.
 7. **Pedir información al cliente:** en el ticket, «Pedir información» (o *Actividad → Mensaje al cliente*).
    El cliente lo ve en «Mis reportes» (y le llega por correo si dejó email) y responde ahí mismo. Con
    «Es una pregunta» el ticket pasa a *Esperando al cliente*; cuando responde, vuelve a *En análisis*

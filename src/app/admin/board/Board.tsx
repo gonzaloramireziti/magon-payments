@@ -483,6 +483,7 @@ export function Board({
                       key={ticket.id}
                       ticket={ticket}
                       me={me}
+                      holderActive={users.find((user) => user.id === ticket.assignee_id)?.active ?? true}
                       dragging={dragId === ticket.id}
                       onOpen={() => setOpenTicketId(ticket.id)}
                       onTake={() =>

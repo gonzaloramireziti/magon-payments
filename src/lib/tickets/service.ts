@@ -4,6 +4,7 @@ import type { AdminSession } from "@/lib/admin/auth";
 import { notifyEvent, notifyReporterStatus } from "@/lib/notify/service";
 import {
   allowedTypes,
+  canReassign,
   isTicketStatus,
   isTicketUrgency,
   LIMITS,
@@ -491,6 +492,13 @@ async function userName(id: string | null): Promise<string | null> {
   return (data?.name as string | undefined) ?? null;
 }
 
+async function ticketHolder(id: string | null): Promise<{ id: string | null; name: string | null; active: boolean }> {
+  if (!id) return { id: null, name: null, active: false };
+  const { data, error } = await getSupabaseAdmin().from("admin_users").select("name,active").eq("id", id).maybeSingle();
+  if (error) throw error;
+  return { id, name: (data?.name as string | undefined) ?? null, active: Boolean(data?.active) };
+}
+
 export async function updateTicket(
   id: string,
   raw: Record<string, unknown>,
@@ -507,6 +515,7 @@ export async function updateTicket(
 
   const update: Record<string, unknown> = {};
   const events: Array<{ kind: ActivityKind; meta: Record<string, unknown> }> = [];
+  const currentAssignee = (current.assignee_id as string | null) ?? null;
 
   if (raw.status !== undefined) {
     if (!isTicketStatus(raw.status)) {
@@ -532,8 +541,16 @@ export async function updateTicket(
     const name = await userName(assigneeId);
     if (assigneeId && !name) throw new TicketError("INVALID_ASSIGNEE", 400, "Ese usuario no existe");
     update.assignee_id = assigneeId;
-    if (assigneeId !== current.assignee_id) {
-      events.push({ kind: "assignee", meta: { from: await userName(current.assignee_id as string | null), to: name } });
+    if (assigneeId !== currentAssignee) {
+      const holder = await ticketHolder(currentAssignee);
+      if (!canReassign(holder, actor.userId)) {
+        throw new TicketError(
+          "TICKET_TAKEN",
+          409,
+          `Lo tiene tomado ${holder.name ?? "otra persona"}. Solo esa persona puede soltarlo o pasárselo a otro.`
+        );
+      }
+      events.push({ kind: "assignee", meta: { from: holder.name, to: name } });
     }
   }
   if (raw.labels !== undefined) {
@@ -560,13 +577,16 @@ export async function updateTicket(
     throw new TicketError("EMPTY_UPDATE", 400, "Nada para actualizar");
   }
 
-  const { data, error } = await supabase
-    .from("tickets")
-    .update(update)
-    .eq("id", id)
-    .select("*")
-    .single();
+  let query = supabase.from("tickets").update(update).eq("id", id);
+  // Si dos personas lo toman a la vez, gana la primera: solo se escribe si el responsable no cambió.
+  if (update.assignee_id !== undefined) {
+    query = currentAssignee ? query.eq("assignee_id", currentAssignee) : query.is("assignee_id", null);
+  }
+  const { data, error } = await query.select("*").maybeSingle();
   if (error) throw error;
+  if (!data) {
+    throw new TicketError("TICKET_TAKEN", 409, "El responsable del ticket acaba de cambiar. Fijate quién lo tiene ahora.");
+  }
   for (const event of events) await recordActivity(id, actor, event.kind, null, event.meta);
   // Al cliente que lo reportó le avisa el cambio de estado por correo (si dejó email). El pase a
   // "Esperando al cliente" no: lo avisa el mensaje con la pregunta (conversation.ts).
@@ -583,7 +603,7 @@ export async function updateTicket(
     }
   }
   const newAssignee = update.assignee_id as string | null | undefined;
-  if (newAssignee && newAssignee !== current.assignee_id && newAssignee !== actor.userId) {
+  if (newAssignee && newAssignee !== currentAssignee && newAssignee !== actor.userId) {
     const info = await ticketForMessage(id);
     if (info) await notifyEvent("assigned", info.ticket, { onlyUserId: newAssignee, actorName: actor.name });
   }

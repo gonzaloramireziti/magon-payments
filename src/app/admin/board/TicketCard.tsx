@@ -2,14 +2,16 @@
 
 import type { DragEvent } from "react";
 import { ActionIcon, Avatar, Badge, Button, Group, Menu, Paper, Stack, Text, Tooltip } from "@mantine/core";
-import { IconBug, IconBulb, IconClock, IconDots, IconHandGrab } from "@tabler/icons-react";
+import { IconBug, IconBulb, IconClock, IconDots, IconHandGrab, IconLock } from "@tabler/icons-react";
 import { initials, relative } from "../lib/format";
 import { COLUMNS, STATUS_LABEL, TYPE, URGENCY, sourceLabel, type Me, type Ticket, type TicketStatus } from "../lib/tickets";
+import { canReassign } from "@/lib/tickets/policy";
 import { agingLevel, humanDuration } from "./filter";
 
 export function TicketCard({
   ticket,
   me,
+  holderActive,
   dragging,
   onOpen,
   onTake,
@@ -20,6 +22,8 @@ export function TicketCard({
 }: {
   ticket: Ticket;
   me: Me;
+  // Si el usuario del responsable está dado de baja, el ticket se puede volver a tomar.
+  holderActive: boolean;
   dragging: boolean;
   onOpen: () => void;
   onTake: () => void;
@@ -31,6 +35,8 @@ export function TicketCard({
   const type = TYPE[ticket.type];
   const urgency = URGENCY[ticket.urgency];
   const mine = me.id !== null && ticket.assignee_id === me.id;
+  const locked = !canReassign({ id: ticket.assignee_id, active: holderActive }, me.id);
+  const holder = ticket.assignee_name ?? "otra persona";
   const openQuestions =
     ticket.triage?.questions.filter((q) => !(ticket.decisions ?? []).some((d) => d.questionId === q.id)).length ?? 0;
   const agent = !ticket.triage
@@ -146,15 +152,7 @@ export function TicketCard({
               {ticket.channel !== "default" ? ` · ${sourceLabel(ticket.channel)}` : ""}
             </Text>
           </Group>
-          {ticket.assignee_name ? (
-            <Tooltip label={mine ? "Asignado a vos" : `Asignado a ${ticket.assignee_name}`}>
-              <Avatar size={22} radius="xl" color={mine ? "brand" : "gray"}>
-                <Text fz={10} fw={700}>
-                  {initials(ticket.assignee_name)}
-                </Text>
-              </Avatar>
-            </Tooltip>
-          ) : (
+          {!locked && !mine && (
             <Button
               className="mg-card-take"
               size="compact-xs"
@@ -170,6 +168,30 @@ export function TicketCard({
             </Button>
           )}
         </Group>
+
+        {ticket.assignee_id && (
+          <Tooltip
+            label={
+              mine
+                ? "Lo tenés vos: podés soltarlo o pasárselo a otro"
+                : locked
+                  ? "Bloqueado: solo quien lo tiene puede soltarlo o pasárselo a otro"
+                  : "Su usuario está dado de baja: se puede tomar"
+            }
+          >
+            <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+              <Avatar size={22} radius="xl" color={mine ? "brand" : "gray"}>
+                <Text fz={10} fw={700}>
+                  {initials(holder)}
+                </Text>
+              </Avatar>
+              <Text size="xs" fw={500} truncate style={{ minWidth: 0 }}>
+                {mine ? "Lo tenés vos" : `Lo tiene ${holder}`}
+              </Text>
+              {locked && <IconLock size={12} color="var(--mantine-color-dimmed)" style={{ flexShrink: 0 }} />}
+            </Group>
+          </Tooltip>
+        )}
       </Stack>
     </Paper>
   );

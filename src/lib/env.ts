@@ -65,16 +65,6 @@ export const notify = {
   discordAlertsWebhook: process.env.DISCORD_ALERTS_WEBHOOK ?? "",
 };
 
-// Buscador de prospectos: proveedor de búsqueda web (uno de los dos; si están ambos se usa Serper).
-export const prospectFinder = {
-  serperApiKey: process.env.SERPER_API_KEY ?? "",
-  braveApiKey: process.env.BRAVE_SEARCH_API_KEY ?? "",
-  timeoutMs: Number(process.env.PROSPECT_SEARCH_TIMEOUT_MS ?? 12000),
-  // Dominio público de las demos que se mandan a los prospectos (ej. https://demo.magonsoftware.com).
-  // Tiene que apuntar a este mismo deploy. Sin configurar, se usa la URL del backend.
-  demoBaseUrl: (process.env.PROSPECT_DEMO_BASE_URL ?? "").trim() || appUrl,
-};
-
 // Marketing: tomas de archivo y voz de los videos.
 export const pixabayApiKey = (process.env.PIXABAY_API_KEY ?? "").trim();
 export const elevenlabs = {

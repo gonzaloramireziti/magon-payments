@@ -13,6 +13,7 @@ import {
   Kbd,
   Menu,
   NavLink,
+  ScrollArea,
   Switch,
   Text,
   Tooltip,
@@ -48,7 +49,6 @@ import {
   IconBriefcase,
   IconTargetArrow,
   IconUserSearch,
-  IconRadar,
   IconFileDollar,
   IconMovie,
 } from "@tabler/icons-react";
@@ -81,7 +81,6 @@ import { InfraSection } from "./sections/Infra";
 import { ProjectsSection, type Project } from "./sections/Projects";
 import { SalesSection } from "./sections/Sales";
 import { ProspectsSection } from "./sections/Prospects";
-import { ProspectFinderSection } from "./sections/ProspectFinder";
 import { QuotesSection } from "./sections/Quotes";
 import { MarketingSection } from "./sections/Marketing";
 import { HeaderTimer } from "./sections/TimeWidgets";
@@ -100,7 +99,6 @@ type SectionId =
   | "resumen"
   | "clientes"
   | "prospectos"
-  | "buscador"
   | "ventas"
   | "presupuestos"
   | "marketing"
@@ -120,7 +118,6 @@ const SECTIONS: ReadonlyArray<{ id: SectionId; label: string; icon: typeof IconH
   { id: "resumen", label: "Resumen", icon: IconChartPie, permission: "finance" },
   { id: "clientes", label: "Clientes", icon: IconBuildingStore, permission: "manage" },
   { id: "prospectos", label: "Prospectos", icon: IconUserSearch, permission: "manage" },
-  { id: "buscador", label: "Buscador de prospectos", icon: IconRadar, permission: "manage" },
   { id: "ventas", label: "Ventas", icon: IconTargetArrow, permission: "manage" },
   { id: "presupuestos", label: "Presupuestos", icon: IconFileDollar, permission: "manage" },
   { id: "marketing", label: "Marketing", icon: IconMovie, permission: "manage" },
@@ -568,28 +565,30 @@ export function AdminApp({ me }: { me: Me }) {
       </AppShell.Header>
 
       <AppShell.Navbar p="sm">
-        {sections.map((s) => (
-          <NavLink
-            key={s.id}
-            label={s.label}
-            leftSection={<s.icon size={18} stroke={1.6} />}
-            active={section === s.id}
-            onClick={() => go(s.id)}
-            rightSection={
-              s.id === "tablero" && newCount > 0 ? (
-                <Badge size="sm" variant="filled" circle={newCount < 10}>
-                  {newCount}
-                </Badge>
-              ) : null
-            }
-            style={{ borderRadius: "var(--mantine-radius-md)" }}
-          />
-        ))}
-        {me.id && mineCount > 0 && (
-          <Text size="xs" c="dimmed" mt="md" px="sm">
-            Tenés {mineCount} ticket(s) asignado(s)
-          </Text>
-        )}
+        <AppShell.Section grow component={ScrollArea} scrollbars="y" type="auto">
+          {sections.map((s) => (
+            <NavLink
+              key={s.id}
+              label={s.label}
+              leftSection={<s.icon size={18} stroke={1.6} />}
+              active={section === s.id}
+              onClick={() => go(s.id)}
+              rightSection={
+                s.id === "tablero" && newCount > 0 ? (
+                  <Badge size="sm" variant="filled" circle={newCount < 10}>
+                    {newCount}
+                  </Badge>
+                ) : null
+              }
+              style={{ borderRadius: "var(--mantine-radius-md)" }}
+            />
+          ))}
+          {me.id && mineCount > 0 && (
+            <Text size="xs" c="dimmed" mt="md" px="sm">
+              Tenés {mineCount} ticket(s) asignado(s)
+            </Text>
+          )}
+        </AppShell.Section>
       </AppShell.Navbar>
 
       <MyAlerts opened={alertsOpen} onClose={() => setAlertsOpen(false)} />
@@ -624,7 +623,6 @@ export function AdminApp({ me }: { me: Me }) {
           <ProjectsSection me={me} projects={projects} state={projectsState} clients={clients} users={users} onChange={setProjects} />
         )}
         {section === "prospectos" && allowed("prospectos") && <ProspectsSection clients={clients} />}
-        {section === "buscador" && allowed("buscador") && <ProspectFinderSection onOpenProspects={() => go("prospectos")} />}
         {section === "ventas" && allowed("ventas") && <SalesSection users={users} onClientCreated={loadClients} />}
         {section === "marketing" && allowed("marketing") && <MarketingSection />}
         {section === "presupuestos" && allowed("presupuestos") && <QuotesSection clients={clients} />}

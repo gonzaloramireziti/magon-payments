@@ -26,7 +26,7 @@ Al terminar, decí qué video quedó listo para aprobar, cuánto dura, qué dato
 
 ## Video dibujado con CODE ART
 
-Para un video animado en vez de tomas de archivo se usa CODE ART, que vive fuera del repo (`C:/code/code-art`; este repo es público y su motor no se sube). Trabajá en esa carpeta siguiendo su `AGENTS.md` y su `METODO.md`, con el guion de la idea del panel, y al terminar subilo con `V subir <id> <ruta/al/video.mp4>`: queda en «Listos». Máximo 50 MB.
+Para un video animado en vez de tomas de archivo se usa CODE ART, que vive fuera del repo (`C:/code/code-art`; este repo es público y su motor no se sube). Trabajá en esa carpeta siguiendo su `AGENTS.md` y su `METODO.md`, con el guion de la idea del panel, y al terminar subilo con `V subir <id> <ruta/al/video.mp4>`: queda en «Listos». Si pesa más de lo que admite Supabase, el comando lo comprime.
 
 ## Ideas nuevas
 

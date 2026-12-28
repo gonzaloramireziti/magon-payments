@@ -82,7 +82,9 @@ npm run dev                  # http://localhost:3000
 > Para la sección Prospectos, ejecutá `supabase/migrations/016_prospects.sql` (después de la 015).
 > Para las reuniones con prospectos, ejecutá después `supabase/migrations/017_prospect_meetings.sql`.
 
-> Para el buscador de prospectos, ejecutá `supabase/migrations/019_prospect_finder.sql` (después de la 016) y cargá `SERPER_API_KEY` o `BRAVE_SEARCH_API_KEY`. Para que el link de la demo no muestre el dominio del backend, configurá `PROSPECT_DEMO_BASE_URL` con un dominio propio apuntado a este deploy. Las demos que se mandan a los prospectos viven en `public/prospects/<tipo>/index.html` y se abren en `/prospects/<tipo>` (ej. `/prospects/whatsapp-checkout?n=Nombre&r=ropa`).
+> Las demos que se mandan a los prospectos viven en `public/prospects/<tipo>/index.html` y se abren en `/prospects/<tipo>` (ej. `/prospects/whatsapp-checkout?n=Nombre&r=ropa`). Para que el link no muestre el dominio del backend, configurá `PROSPECT_DEMO_BASE_URL` con un dominio propio apuntado a este deploy.
+> La migración `019_prospect_finder.sql` es del buscador de prospectos, ya eliminado del panel: no hace falta en instalaciones nuevas. Si se ejecutó, `019_prospect_finder_down.sql` borra sus tablas (y las cuentas encontradas).
+
 > Para la sección Primer contacto, ejecutá `supabase/migrations/024_outreach.sql` (después de la 016). Cada día
 > hábil propone hasta 15 negocios (10 por defecto) con el mensaje escrito, recuerda un único seguimiento a los
 > 4 días y pasa a Prospectos a los que contestan. **El panel no le envía nada al negocio**: abre el chat y lo manda

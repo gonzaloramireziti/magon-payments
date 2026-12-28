@@ -202,22 +202,21 @@ export async function saveSettings(actor: Actor, raw: Record<string, unknown>): 
 
 const normalizeName = (name: string) => name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
-/** Teléfonos, cuentas y nombres de quienes ya son clientes, prospectos o fueron contactados desde el buscador. */
+/** Teléfonos, cuentas y nombres de quienes ya son clientes, están en Ventas o en Prospectos. */
 async function knownPeople(): Promise<{ phones: Set<string>; handles: Set<string>; names: Set<string> }> {
   const supabase = getSupabaseAdmin();
-  const [clients, leads, prospects, finds] = await Promise.all([
+  const [clients, leads, prospects] = await Promise.all([
     readAll<{ name: string; phone: string | null }>((a, b) => supabase.from("clients").select("name,phone").order("id").range(a, b)),
     readAll<{ company: string; phone: string | null }>((a, b) => supabase.from("leads").select("company,phone").order("id").range(a, b)),
     readAll<{ name: string; phone: string | null; alt_contact: string | null }>((a, b) =>
       supabase.from("prospects").select("name,phone,alt_contact").order("id").range(a, b)
     ),
-    readAll<{ ig_handle: string }>((a, b) => supabase.from("prospect_finds").select("ig_handle").neq("status", "new").order("id").range(a, b)),
   ]);
   const phones = [...clients, ...leads, ...prospects].map((p) => parsePhone(p.phone)?.key).filter((k): k is string => !!k);
   const handles = prospects.map((p) => p.alt_contact?.match(/@([A-Za-z0-9._]{1,30})/)?.[1].toLowerCase()).filter((h): h is string => !!h);
   return {
     phones: new Set(phones),
-    handles: new Set([...handles, ...finds.map((f) => f.ig_handle)]),
+    handles: new Set(handles),
     names: new Set([...clients.map((c) => c.name), ...leads.map((l) => l.company), ...prospects.map((p) => p.name)].map(normalizeName).filter(Boolean)),
   };
 }

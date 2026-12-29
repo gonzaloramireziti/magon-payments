@@ -2,25 +2,27 @@ import type { NextRequest } from "next/server";
 import { isCronRequest } from "@/lib/cron";
 import { runUptimeChecks } from "@/lib/infra/service";
 import { runMeetingPreAlerts, runReminderAlerts } from "@/lib/agenda/service";
+import { runScheduledPosts } from "@/lib/marketing/service";
 import { runStaleTicketAlerts } from "@/lib/tickets/staleAlerts";
 import { isMissingTable } from "@/lib/tickets/service";
 import { errorJson, okJson } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 // Cron frecuente: monitoreo de caídas, recordatorios de la agenda y alertas de Discord (reunión en
-// 1 hora, ticket 2 horas sin resolver). Lo llama el workflow
+// 1 hora, ticket 2 horas sin resolver) y videos programados de Marketing. Lo llama el workflow
 // «Monitoreo» de GitHub cada 10 minutos (y Vercel una vez por día, de respaldo).
 async function run(request: NextRequest) {
   if (!isCronRequest(request)) return errorJson("No autorizado", 401, "UNAUTHORIZED");
-  const [uptime, reminders, meetingsSoon, staleTickets] = await Promise.all([
+  const [uptime, reminders, meetingsSoon, staleTickets, marketing] = await Promise.all([
     runUptimeChecks().catch((error) => failure("uptime", error, "014")),
     runReminderAlerts().catch((error) => failure("reminders", error, "015")),
     runMeetingPreAlerts().catch((error) => failure("meetingsSoon", error, "018")),
     runStaleTicketAlerts().catch((error) => failure("staleTickets", error, "018")),
+    runScheduledPosts().catch((error) => failure("marketing", error, "024")),
   ]);
-  return okJson({ uptime, reminders, meetingsSoon, staleTickets });
+  return okJson({ uptime, reminders, meetingsSoon, staleTickets, marketing });
 }
 
 function failure(task: string, error: unknown, migration: string) {

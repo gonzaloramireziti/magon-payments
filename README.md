@@ -72,6 +72,10 @@ npm run dev                  # http://localhost:3000
 > `/crear-video` de Claude Code, que además comprueba los datos) y se aprueban en Marketing → Listos. En el servidor van las claves de tomas
 > (`PIXABAY_API_KEY`), voz (`ELEVENLABS_*`) y publicación (`INSTAGRAM_*`); Marketing avisa cuáles faltan.
 
+> Con `supabase/migrations/024_marketing_schedule.sql` se programa la publicación: un video hecho aparte (por ejemplo
+> con CODE ART) se carga con «Subir video», una persona lo aprueba con día y hora, y el cron frecuente lo publica. Editar
+> el texto o cambiar el video cancela lo programado. Hay que correrla **antes** de publicar esta versión.
+
 > Para la sección Infraestructura (vencimientos y monitoreo de caídas), ejecutá
 > `supabase/migrations/014_infra.sql`. El monitoreo corre desde el workflow `.github/workflows/uptime.yml`
 > cada 10 minutos: cargá en el repo los secretos de Actions `MAGON_URL` (URL del panel) y `CRON_SECRET`.

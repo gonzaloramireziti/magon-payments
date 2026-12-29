@@ -7,6 +7,7 @@ import {
   Anchor,
   Badge,
   Button,
+  FileButton,
   Group,
   Loader,
   Modal,
@@ -21,8 +22,8 @@ import {
   TextInput,
   Title,
 } from "@mantine/core";
-import { IconBrandInstagram, IconMovie, IconPlus, IconSparkles, IconTrash } from "@tabler/icons-react";
-import { fullCaption, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, type Idea, type IdeaContent, type IdeaStatus, type Scene } from "@/lib/marketing/rules";
+import { IconBrandInstagram, IconCalendar, IconMovie, IconPlus, IconSparkles, IconTrash, IconUpload } from "@tabler/icons-react";
+import { fullCaption, MAX_CAPTION, MAX_HASHTAGS, MAX_SCENES, MAX_VIDEO_MB, type Idea, type IdeaContent, type IdeaStatus, type Scene } from "@/lib/marketing/rules";
 import type { MarketingSetup } from "@/lib/marketing/media";
 import { api, notifyError, notifyOk } from "../lib/api";
 
@@ -38,6 +39,8 @@ const TABS: Array<{ value: string; label: string; statuses: IdeaStatus[]; empty:
 
 const EMPTY_SCENE: Scene = { text: "", highlight: "", cardTitle: "", cardSubtitle: "", footage: "" };
 const EMPTY_IDEA: IdeaContent = { title: "", scenes: [EMPTY_SCENE], caption: "", hashtags: [], facts: [] };
+
+const when = new Intl.DateTimeFormat("es-AR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 function words(scenes: Scene[]): number {
   return scenes.reduce((n, s) => n + s.text.split(/\s+/).filter(Boolean).length, 0);
@@ -56,6 +59,8 @@ export function MarketingSection() {
   const [approving, setApproving] = useState<Idea | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [rendering, setRendering] = useState<string[]>([]);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const [date, setDate] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -140,6 +145,38 @@ export function MarketingSection() {
     } finally {
       setRendering((ids) => ids.filter((id) => id !== idea.id));
     }
+  }
+
+  /** Sube un video hecho aparte, directo a Supabase, y deja la idea en «Listos». */
+  const upload = (idea: Idea, file: File | null) => {
+    if (!file) return;
+    if (file.type !== "video/mp4") return notifyError(new Error("El video tiene que ser MP4"));
+    if (file.size > MAX_VIDEO_MB * 1024 * 1024) return notifyError(new Error(`El video pesa más de ${MAX_VIDEO_MB} MB`));
+    void run(idea.id, async () => {
+      setUploading(idea.id);
+      try {
+        const { path, url } = await api<{ path: string; url: string }>(ENDPOINT, { method: "POST", json: { action: "uploadUrl", id: idea.id } });
+        const response = await fetch(url, { method: "PUT", headers: { "content-type": "video/mp4" }, body: file });
+        if (!response.ok) throw new Error(`No se pudo subir el video (${response.status})`);
+        replace((await api<{ idea: Idea }>(ENDPOINT, { method: "POST", json: { action: "attach", id: idea.id, path } })).idea);
+        setTab("listos");
+        notifyOk(`El video de «${idea.title}» está listo para revisar`);
+      } finally {
+        setUploading(null);
+      }
+    });
+  };
+
+  const schedule = (idea: Idea, at: string | null) =>
+    run(idea.id, async () => {
+      replace((await api<{ idea: Idea }>(ENDPOINT, { method: "POST", json: { action: "schedule", id: idea.id, at } })).idea);
+      setApproving(null);
+      notifyOk(at ? `«${idea.title}» se publica el ${when.format(new Date(at))}` : "Se canceló la publicación programada");
+    });
+
+  function approve(idea: Idea) {
+    setDate("");
+    setApproving(idea);
   }
 
   const remove = (idea: Idea) => {
@@ -251,6 +288,10 @@ export function MarketingSection() {
                 <Badge color="yellow" style={{ flexShrink: 0 }}>
                   Publicando
                 </Badge>
+              ) : idea.scheduledAt ? (
+                <Badge leftSection={<IconCalendar size={12} />} style={{ flexShrink: 0 }}>
+                  {when.format(new Date(idea.scheduledAt))}
+                </Badge>
               ) : (
                 <Text size="xs" c="dimmed" style={{ whiteSpace: "nowrap" }}>
                   {words(idea.scenes)} palabras
@@ -298,6 +339,15 @@ export function MarketingSection() {
               </Group>
             )}
 
+            {uploading === idea.id && (
+              <Group gap="xs" mt="sm" wrap="nowrap">
+                <Loader size="xs" />
+                <Text size="sm" c="dimmed">
+                  Subiendo el video. No cierres esta pestaña.
+                </Text>
+              </Group>
+            )}
+
             {idea.lastError && !rendering.includes(idea.id) && (
               <Alert color="red" mt="sm" py="xs">
                 {idea.lastError}
@@ -317,9 +367,14 @@ export function MarketingSection() {
               )}
               {idea.status === "ready" && (
                 <>
-                  <Button size="xs" leftSection={<IconBrandInstagram size={14} />} disabled={!setup?.instagram || locked(idea)} onClick={() => setApproving(idea)}>
-                    Aprobar y publicar
+                  <Button size="xs" leftSection={<IconBrandInstagram size={14} />} disabled={!setup?.instagram || locked(idea)} onClick={() => approve(idea)}>
+                    {idea.scheduledAt ? "Cambiar horario" : "Aprobar"}
                   </Button>
+                  {idea.scheduledAt && (
+                    <Button size="xs" variant="default" disabled={locked(idea)} onClick={() => void schedule(idea, null)}>
+                      Cancelar publicación
+                    </Button>
+                  )}
                   <Button size="xs" variant="default" disabled={!setup?.footage || locked(idea)} onClick={() => void render(idea)}>
                     Crear otra versión
                   </Button>
@@ -337,6 +392,13 @@ export function MarketingSection() {
               )}
               {(idea.status === "idea" || idea.status === "selected" || idea.status === "ready") && (
                 <>
+                  <FileButton accept="video/mp4" onChange={(file) => upload(idea, file)} disabled={locked(idea)}>
+                    {(props) => (
+                      <Button {...props} size="xs" variant="default" leftSection={<IconUpload size={14} />} disabled={locked(idea)}>
+                        Subir video
+                      </Button>
+                    )}
+                  </FileButton>
                   <Button size="xs" variant="subtle" disabled={locked(idea)} onClick={() => setEditing({ id: idea.id, content: idea })}>
                     Editar
                   </Button>
@@ -381,12 +443,22 @@ export function MarketingSection() {
                 {fullCaption(approving)}
               </Text>
             </Paper>
+            <TextInput
+              label="Día y hora"
+              description="Vacío se publica ahora. Con fecha sale solo, unos 10 a 30 minutos después de esa hora."
+              type="datetime-local"
+              value={date}
+              onChange={(e) => setDate(e.currentTarget.value)}
+            />
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setApproving(null)}>
                 Cancelar
               </Button>
-              <Button loading={busy === approving.id} onClick={() => void publish(approving)}>
-                Publicar
+              <Button
+                loading={busy === approving.id}
+                onClick={() => void (date ? schedule(approving, new Date(date).toISOString()) : publish(approving))}
+              >
+                {date ? "Programar" : "Publicar ahora"}
               </Button>
             </Group>
           </Stack>

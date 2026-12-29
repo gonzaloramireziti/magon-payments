@@ -25,6 +25,8 @@ export type Idea = IdeaContent & {
   publishedAt: string | null;
   approvedBy: string | null;
   lastError: string | null;
+  /** Cuándo se publica sola, si ya la aprobaron y programaron. */
+  scheduledAt: string | null;
   createdAt: string;
 };
 
@@ -32,6 +34,9 @@ export const MAX_SCENES = 12;
 export const MAX_HASHTAGS = 30;
 /** Límite de Instagram para el texto completo. */
 export const MAX_CAPTION = 2200;
+/** Tope por archivo del plan gratis de Supabase. */
+export const MAX_VIDEO_MB = 50;
+export const MAX_SCHEDULE_DAYS = 90;
 
 export class MarketingError extends Error {
   code: string;
@@ -84,6 +89,15 @@ export function parseIdea(raw: Record<string, unknown>): IdeaContent {
 /** Texto tal como se publica: descripción, hashtags y créditos de las tomas. */
 export function fullCaption(idea: { caption: string; hashtags: string[]; credits?: string | null }): string {
   return [idea.caption, idea.hashtags.map((h) => `#${h}`).join(" "), idea.credits ?? ""].filter(Boolean).join("\n\n");
+}
+
+/** Fecha de publicación programada, en ISO. */
+export function parseSchedule(value: unknown, now = Date.now()): string {
+  const at = typeof value === "string" ? Date.parse(value) : NaN;
+  if (Number.isNaN(at)) throw new MarketingError("INVALID_DATE", 400, "Elegí el día y la hora");
+  if (at <= now) throw new MarketingError("PAST_DATE", 400, "Ese horario ya pasó");
+  if (at > now + MAX_SCHEDULE_DAYS * 86_400_000) throw new MarketingError("FAR_DATE", 400, `Se puede programar hasta ${MAX_SCHEDULE_DAYS} días antes`);
+  return new Date(at).toISOString();
 }
 
 /** Cambios de estado que se hacen a mano. Publicar tiene su propio camino. */
